@@ -1,0 +1,10 @@
+# dependencies (restored by `npm install` in web/)
+web/node_modules/
+
+# build intermediates
+build/
+*.idsig
+
+# signing keys (build.ps1 generates a fresh debug keystore when missing)
+*.keystore
+*.jks

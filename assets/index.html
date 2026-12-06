@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Orbit Dash</title>
+<style>
+  html,body{margin:0;height:100%;background:#03040b;color:#fff;overflow:hidden;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;
+    -webkit-tap-highlight-color:transparent}
+  canvas{position:fixed;inset:0;width:100vw;height:100vh}
+  main{position:relative;z-index:1;height:100%;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:clamp(14px,3vh,28px);padding:24px;box-sizing:border-box}
+  h1{margin:0;text-align:center;font-weight:900;letter-spacing:.04em;line-height:.95;font-size:clamp(44px,13vw,84px);
+    text-shadow:0 0 24px rgba(90,200,255,.45)}
+  h1 span{display:block;color:#5fe3ff}
+  .tag{opacity:.6;font-weight:600;margin-top:-6px;letter-spacing:.2em;font-size:12px}
+  .cards{display:flex;flex-direction:column;gap:14px;width:min(420px,100%)}
+  button{all:unset;cursor:pointer;display:block;border-radius:18px;padding:18px 20px;position:relative;overflow:hidden;
+    background:linear-gradient(135deg,rgba(255,255,255,.09),rgba(255,255,255,.03));
+    border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(6px);transition:transform .12s}
+  button:active{transform:scale(.97)}
+  button.voyage{border-color:rgba(255,170,80,.55);
+    background:linear-gradient(135deg,rgba(255,140,60,.28),rgba(120,60,255,.14))}
+  .t{font-weight:900;font-size:22px;letter-spacing:.06em}
+  .d{opacity:.75;font-size:14px;margin-top:4px;line-height:1.35}
+  .b{position:absolute;right:16px;top:18px;font-weight:800;font-size:13px;opacity:.85}
+  .new{display:inline-block;font-size:10px;font-weight:900;background:#ffb347;color:#1a0d00;border-radius:6px;
+    padding:2px 6px;margin-left:8px;vertical-align:3px;letter-spacing:.08em}
+</style>
+</head>
+<body>
+<canvas id="bg"></canvas>
+<main>
+  <h1>ORBIT<span>DASH</span></h1>
+  <div class="tag">CHOOSE YOUR MISSION</div>
+  <div class="cards">
+    <button class="voyage" id="voyage">
+      <div class="t">VOYAGE<span class="new">NEW</span></div>
+      <div class="d">First-person flight through the solar system. Dodge asteroid belts, thread planetary rings, outrun comets.</div>
+      <div class="b" id="vb"></div>
+    </button>
+    <button id="classic">
+      <div class="t">CLASSIC</div>
+      <div class="d">The original: one tap to switch orbits around the star.</div>
+      <div class="b" id="cb"></div>
+    </button>
+  </div>
+</main>
+<script>
+  try { if (window.OrbitApp) window.OrbitApp.setOrientation('portrait'); } catch (e) {}
+  const get = k => { try { return +localStorage.getItem(k) || 0; } catch (e) { return 0; } };
+  if (get('ov_best')) document.getElementById('vb').textContent = 'BEST ' + get('ov_best').toLocaleString();
+  if (get('od_best')) document.getElementById('cb').textContent = 'BEST ' + get('od_best');
+  document.getElementById('voyage').onclick = () => location.href = 'voyage.html';
+  document.getElementById('classic').onclick = () => location.href = 'orbit.html';
+
+  // warp-speed starfield
+  const c = document.getElementById('bg'), x = c.getContext('2d');
+  let W, H, D, stars = [];
+  function size() {
+    D = Math.min(devicePixelRatio || 1, 2); W = innerWidth; H = innerHeight;
+    c.width = W * D; c.height = H * D; x.setTransform(D, 0, 0, D, 0, 0);
+  }
+  size(); addEventListener('resize', size);
+  for (let i = 0; i < 260; i++) stars.push({ x: Math.random() * 2 - 1, y: Math.random() * 2 - 1, z: Math.random() });
+  let last = performance.now();
+  (function f(now) {
+    const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    x.fillStyle = 'rgba(3,4,11,0.35)'; x.fillRect(0, 0, W, H);
+    const g = x.createRadialGradient(W / 2, H * 0.3, 0, W / 2, H * 0.3, Math.max(W, H) * 0.7);
+    g.addColorStop(0, 'rgba(255,140,60,0.05)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    for (const s of stars) {
+      const pz = s.z; s.z -= dt * 0.25;
+      if (s.z <= 0.02) { s.x = Math.random() * 2 - 1; s.y = Math.random() * 2 - 1; s.z = 1; continue; }
+      const k = Math.min(W, H) * 0.5;
+      const x1 = W / 2 + s.x / pz * k, y1 = H / 2 + s.y / pz * k, x2 = W / 2 + s.x / s.z * k, y2 = H / 2 + s.y / s.z * k;
+      x.strokeStyle = `rgba(200,225,255,${(1 - s.z) * 0.9})`; x.lineWidth = (1 - s.z) * 2.2;
+      x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2, y2); x.stroke();
+    }
+    requestAnimationFrame(f);
+  })(last);
+</script>
+</body>
+</html>
