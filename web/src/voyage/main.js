@@ -172,7 +172,7 @@ async function main() {
   const scenePass = pass(scene, camera);
   const sceneColor = scenePass.getTextureNode('output');
   const bloomPass = bloom(sceneColor, 0.9, 0.5, 0.62);
-  if (isPhone) bloomPass.setResolutionScale(0.25);
+  if (isPhone) { bloomPass.setResolutionScale(0.25); bloomPass._nMips = 2; }   // 2 blur levels: ~3 ms less CPU per frame on the phone
   pipeline.outputNode = sceneColor.add(bloomPass);
 
   let W = 0, H = 0;

@@ -57,7 +57,12 @@ async function main() {
   const scenePass = pass(scene, camera);
   const sceneColor = scenePass.getTextureNode('output');
   const bloomPass = bloom(sceneColor, 0.8, 0.45, 0.62);
-  if (isPhone) bloomPass.setResolutionScale(0.25);
+  if (isPhone) {
+    bloomPass.setResolutionScale(0.25);
+    // Each blur level costs 2 render calls of CPU-side WebGPU overhead. Measured on a Redmi Note 9 Pro Max:
+    // 5 levels 49–54 FPS / 15 ms CPU, 2 levels 58 FPS / 12 ms. (Private field; the unused levels stay black.)
+    bloomPass._nMips = 2;
+  }
   pipeline.outputNode = sceneColor.add(bloomPass);
 
   // ================= context + modules =================
@@ -451,6 +456,9 @@ async function main() {
     ctx, get state() { return state; }, get sector() { return sector; }, get fps() { return fps; }, get perf() { return perf.stats; },
     start: startRun, tap: onTap,
     god(on = true) { godMode = on; },
+    get hudMs() { return hud.drawMs; },
+    setBloom(on) { pipeline.outputNode = on ? sceneColor.add(bloomPass) : sceneColor; pipeline.needsUpdate = true; },
+    setBloomMips(n) { bloomPass._nMips = Math.max(1, Math.min(5, n)); },
     enterSurface() { if (state === 'play' && ctx.phase === 'space') beginTransition('down'); },
     exitSurface() { if (state === 'play' && ctx.phase === 'surface') beginTransition('up'); },
     jump() { if (state === 'play' && ctx.phase === 'space') beginTransition('jump'); },
