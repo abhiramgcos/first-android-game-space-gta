@@ -1,0 +1,6 @@
+# Linux scripts and server code must keep LF line endings (they run on the Raspberry Pi)
+*.sh   text eol=lf
+server/**  text eol=lf
+*.deb  binary
+*.apk  binary
+*.png  binary

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Orbit Dash Arena</title>
+<style>
+  html,body{margin:0;height:100%;background:#02030a;overflow:hidden;touch-action:none;color:#fff;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  #app,#app canvas,#hud{position:fixed;inset:0;width:100vw;height:100vh;display:block}
+  #hud{z-index:1}
+  #lobby{position:fixed;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;
+    background:radial-gradient(ellipse at 30% 40%,rgba(10,20,50,.35),rgba(2,3,10,.82))}
+  #lobby.hidden,#board.hidden{display:none}
+  .card{width:min(560px,92vw);max-height:94vh;overflow:auto;box-sizing:border-box;padding:18px 22px;border-radius:18px;
+    background:linear-gradient(160deg,rgba(255,255,255,.08),rgba(255,255,255,.03));border:1px solid rgba(255,255,255,.16);
+    backdrop-filter:blur(8px)}
+  h1{margin:0;font-weight:900;letter-spacing:.12em;font-size:28px}
+  h1 span{color:#5fe3ff}
+  .sub{opacity:.65;font-size:12px;letter-spacing:.18em;margin:2px 0 12px}
+  .row{display:flex;gap:10px;align-items:center;margin:8px 0;flex-wrap:wrap}
+  label{font-size:12px;opacity:.7;letter-spacing:.1em;min-width:58px}
+  input{flex:1;min-width:120px;padding:10px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.22);
+    background:rgba(0,0,0,.35);color:#fff;font:600 15px system-ui;outline:none;-webkit-user-select:text;user-select:text}
+  input:focus{border-color:#5fe3ff}
+  #code{flex:0 0 96px;min-width:0;text-transform:uppercase;letter-spacing:.3em;text-align:center}
+  button{all:unset;cursor:pointer;padding:11px 16px;border-radius:12px;font-weight:800;letter-spacing:.08em;font-size:14px;
+    background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.22);text-align:center}
+  button:active{transform:scale(.97)}
+  button.primary{background:linear-gradient(135deg,rgba(255,70,100,.45),rgba(70,120,255,.3));border-color:rgba(255,120,140,.8);flex:1}
+  button[disabled]{opacity:.4;pointer-events:none}
+  #status{font-size:13px;margin:6px 0 2px;min-height:18px}
+  #status.ok{color:#6dff9a} #status.bad{color:#ff6a7a} #status.wait{color:#ffd25a}
+  details{margin-top:8px;font-size:12px;opacity:.85}
+  summary{cursor:pointer;opacity:.7}
+  .help{font-size:11px;opacity:.55;line-height:1.4;margin-top:8px}
+  #board{position:fixed;left:10px;top:118px;z-index:2;pointer-events:none;font:700 12px system-ui;
+    background:rgba(4,8,16,.5);border-radius:10px;padding:6px 10px;min-width:150px}
+  #board .r{display:flex;justify-content:space-between;gap:12px;padding:1px 0;opacity:.9}
+  #board .me{color:#5fe3ff} #board .h{opacity:.55;font-size:10px;letter-spacing:.12em}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<canvas id="hud"></canvas>
+<div id="board" class="hidden"></div>
+<div id="lobby">
+  <div class="card">
+    <h1>ORBIT DASH <span>ARENA</span></h1>
+    <div class="sub">ONLINE DEATHMATCH · UP TO 8 PILOTS</div>
+    <div class="row"><label>PILOT</label><input id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your call sign"></div>
+    <div id="status" class="wait">Connecting…</div>
+    <div class="row">
+      <button class="primary" id="quick" disabled>QUICK MATCH</button>
+      <button id="create" disabled>CREATE ROOM</button>
+    </div>
+    <div class="row">
+      <input id="code" maxlength="4" autocomplete="off" spellcheck="false" placeholder="CODE">
+      <button id="join" disabled>JOIN ROOM</button>
+      <button id="back">◀ MENU</button>
+    </div>
+    <details>
+      <summary>Server</summary>
+      <div class="row"><input id="server" autocomplete="off" spellcheck="false"><button id="reconnect">CONNECT</button></div>
+    </details>
+    <div class="help">First to 10 kills or 5 minutes wins. Share a room code with friends to fight together.
+      Steer with the left thumb, hold FIRE, lock on and tap MISSILE.</div>
+  </div>
+</div>
+<script type="module" src="js/arena.js"></script>
+</body>
+</html>

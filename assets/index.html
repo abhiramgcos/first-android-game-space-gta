@@ -22,6 +22,8 @@
   button:active{transform:scale(.97)}
   button.voyage{border-color:rgba(255,170,80,.55);
     background:linear-gradient(135deg,rgba(255,140,60,.28),rgba(120,60,255,.14))}
+  button.arena{border-color:rgba(120,255,170,.6);
+    background:linear-gradient(135deg,rgba(40,200,120,.30),rgba(255,60,90,.18))}
   button.frontier{border-color:rgba(255,80,110,.6);
     background:linear-gradient(135deg,rgba(255,60,90,.30),rgba(40,120,255,.16))}
   .t{font-weight:900;font-size:22px;letter-spacing:.06em}
@@ -37,8 +39,12 @@
   <h1>ORBIT<span>DASH</span></h1>
   <div class="tag">CHOOSE YOUR MISSION</div>
   <div class="cards">
+    <button class="arena" id="arena">
+      <div class="t">ARENA<span class="new">ONLINE</span></div>
+      <div class="d">Multiplayer deathmatch: fight other pilots live. Quick match or share a room code with friends.</div>
+    </button>
     <button class="frontier" id="frontier">
-      <div class="t">FRONTIER<span class="new">NEW</span></div>
+      <div class="t">FRONTIER</div>
       <div class="d">Dogfight enemy squadrons, fly down to alien planets, raid their bases and jump between star sectors.</div>
       <div class="b" id="fb"></div>
     </button>
@@ -60,6 +66,7 @@
   if (get('ov_best')) document.getElementById('vb').textContent = 'BEST ' + get('ov_best').toLocaleString();
   if (get('od_best')) document.getElementById('cb').textContent = 'BEST ' + get('od_best');
   if (get('fr_best')) document.getElementById('fb').textContent = 'BEST ' + get('fr_best').toLocaleString();
+  document.getElementById('arena').onclick = () => location.href = 'arena.html';
   document.getElementById('frontier').onclick = () => location.href = 'frontier.html';
   document.getElementById('voyage').onclick = () => location.href = 'voyage.html';
   document.getElementById('classic').onclick = () => location.href = 'orbit.html';

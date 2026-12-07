@@ -29,6 +29,8 @@ import android.widget.FrameLayout;
 
 public class MainActivity extends Activity {
     private static final String ASSET_HOST = "appassets.androidplatform.net";
+    // Multiplayer server: requests to it go to the network untouched (WebSockets never pass through this filter).
+    private static final String GAME_HOST = "game1.abhiramg.in";
     private WebView web;
 
     @Override
@@ -61,6 +63,7 @@ public class MainActivity extends Activity {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
+                if (GAME_HOST.equals(u.getHost())) return null;
                 if (!ASSET_HOST.equals(u.getHost())) {
                     return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
                 }

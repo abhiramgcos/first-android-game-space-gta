@@ -6,7 +6,10 @@ An Android game built with three.js (WebGPU, falling back to WebGL2) inside a li
 |---|---|
 | **Classic** | One-tap orbit switching around a star: dodge rocks, grab gems (3D, portrait). |
 | **Voyage** | First-person run through the solar system: asteroid belts, planetary rings, comets, gravity wells (landscape). |
-| **Frontier** | *(in development)* Free-flight space combat with enemy ships, enterable planets with their own environments, jump pads, battlefield objects, upgrades and hyperspace jumps between sectors. |
+| **Frontier** | Free-flight space combat with enemy ships, enterable planets with their own environments, jump pads, battlefield objects, upgrades and hyperspace jumps between sectors. |
+| **Arena** | Online multiplayer deathmatch (up to 8 pilots per room) against other players, through the server in [`server/`](server/README.md) (Raspberry Pi 5 + Cloudflare Tunnel at `wss://game1.abhiramg.in/ws`). |
+
+**Multiplayer server:** see [server/README.md](server/README.md). On the Pi, either run `sudo ./server/scripts/install.sh` from a clone, or `sudo apt install ./server/dist/orbit-dash-server_1.0.0_all.deb`.
 
 Both 3D modes show a live performance panel: FPS, GPU load, memory and CPU time.
 

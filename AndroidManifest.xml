@@ -3,6 +3,9 @@
     package="com.orbitdash.game">
 
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Arena multiplayer: WebSocket to the game server (wss://game1.abhiramg.in/ws) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application
         android:label="Orbit Dash"
