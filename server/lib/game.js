@@ -48,7 +48,7 @@ class Game {
     this.clients = new Set();
     this.nextId = 1;
     this.started = Date.now();
-    this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ);
+    this.timer = null;            // the 20 Hz tick only runs while someone is connected (Workers bill active time)
     this.lastTick = Date.now();
   }
 
@@ -62,7 +62,11 @@ class Game {
     const c = { conn, id: this.nextId++, ip, name: 'PILOT', room: null, win: Date.now(), count: 0 };
     this.clients.add(c);
     conn.on('message', (buf, isText) => this.onMessage(c, buf, isText));
-    conn.on('close', () => { this.leave(c); this.clients.delete(c); });
+    conn.on('close', () => {
+      this.leave(c); this.clients.delete(c);
+      if (this.clients.size === 0 && this.timer) { clearInterval(this.timer); this.timer = null; }
+    });
+    if (!this.timer) { this.lastTick = Date.now(); this.timer = setInterval(() => this.tick(), 1000 / TICK_HZ); }
     return c;
   }
 
@@ -72,9 +76,11 @@ class Game {
     const now = Date.now();
     if (now - c.win > 1000) { c.win = now; c.count = 0; }
     if (++c.count > 120) { if (c.count > 400) c.conn.close(1008, 'flood'); return; }
-    if (!isText || buf.length > 16384) return;
+    if (!isText) return;
+    const text = typeof buf === 'string' ? buf : buf.toString('utf8');   // Workers give strings, the Node ws layer Buffers
+    if (text.length > 16384) return;
     let m;
-    try { m = JSON.parse(buf.toString('utf8')); } catch (e) { return; }
+    try { m = JSON.parse(text); } catch (e) { return; }
     if (!m || typeof m.t !== 'string') return;
     switch (m.t) {
       case 'hello':

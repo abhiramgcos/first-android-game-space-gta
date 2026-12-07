@@ -9,7 +9,9 @@ An Android game built with three.js (WebGPU, falling back to WebGL2) inside a li
 | **Frontier** | Free-flight space combat with enemy ships, enterable planets with their own environments, jump pads, battlefield objects, upgrades and hyperspace jumps between sectors. |
 | **Arena** | Online multiplayer deathmatch (up to 8 pilots per room) against other players, through the server in [`server/`](server/README.md) (Raspberry Pi 5 + Cloudflare Tunnel at `wss://game1.abhiramg.in/ws`). |
 
-**Multiplayer server:** see [server/README.md](server/README.md). On the Pi, either run `sudo ./server/scripts/install.sh` from a clone, or `sudo apt install ./server/dist/orbit-dash-server_1.0.0_all.deb`.
+**Multiplayer server.** Both options run the same game code (`server/lib/game.js`), and the app works with either:
+- **Cloudflare Workers** (no hardware): see [worker/README.md](worker/README.md). Import this repo in the Cloudflare dashboard with root directory `worker`. It also serves the browser version at `https://game1.abhiramg.in/`.
+- **Raspberry Pi 5**: see [server/README.md](server/README.md). Run `sudo ./server/scripts/install.sh` from a clone, or `sudo apt install ./server/dist/orbit-dash-server_1.0.0_all.deb`.
 
 Both 3D modes show a live performance panel: FPS, GPU load, memory and CPU time.
 

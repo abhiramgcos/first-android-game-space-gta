@@ -1,0 +1,13 @@
+{
+  "name": "orbit-dash-arena-worker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Orbit Dash Arena multiplayer server on Cloudflare Workers + Durable Objects (shares server/lib/game.js with the Pi server).",
+  "scripts": {
+    "dev": "wrangler dev --port 8787",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}

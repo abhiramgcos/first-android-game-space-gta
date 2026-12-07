@@ -1,5 +1,8 @@
-# dependencies (restored by `npm install` in web/)
+# dependencies (restored by `npm install` in web/ and worker/)
 web/node_modules/
+worker/node_modules/
+worker/.wrangler/
+.dev.vars
 
 # build intermediates
 build/

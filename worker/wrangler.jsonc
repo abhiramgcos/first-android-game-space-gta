@@ -1,0 +1,30 @@
+{
+  // Orbit Dash Arena multiplayer server on Cloudflare Workers + Durable Objects.
+  // Deploy: import the GitHub repo in the Cloudflare dashboard with root directory "worker" (see README.md),
+  // or from this folder: npx wrangler deploy
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "orbit-dash-arena",
+  "main": "src/index.js",
+  "compatibility_date": "2025-10-01",
+
+  // Your domain is already on Cloudflare: this creates game1.abhiramg.in -> this Worker (DNS + certificate).
+  // If game1.abhiramg.in already has a DNS record (e.g. from the tunnel), delete it first.
+  "routes": [{ "pattern": "game1.abhiramg.in", "custom_domain": true }],
+  "workers_dev": true,
+
+  // The game's web build (built by web/build.mjs into ../assets) — play in a browser at https://game1.abhiramg.in/
+  "assets": { "directory": "../assets", "binding": "ASSETS" },
+
+  "durable_objects": {
+    "bindings": [{ "name": "ARENA", "class_name": "Arena" }]
+  },
+  // SQLite-backed Durable Objects are available on the Workers Free plan
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Arena"] }],
+
+  "vars": {
+    "ALLOWED_ORIGINS": "https://appassets.androidplatform.net,https://game1.abhiramg.in,http://localhost:8765,http://127.0.0.1:8765,http://localhost:8787,http://127.0.0.1:8787",
+    "MAX_CLIENTS": "200",
+    "MAX_PER_IP": "12"
+  },
+  "observability": { "enabled": true }
+}

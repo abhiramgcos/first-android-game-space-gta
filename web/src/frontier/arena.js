@@ -26,6 +26,9 @@ const params = new URLSearchParams(location.search);
 const STEP = 1 / 60, NET_DT = 0.05;
 const DEFAULT_SERVER = 'wss://game1.abhiramg.in/ws';
 const LOCAL_DEV = location.protocol === 'http:' && (location.hostname === 'localhost' || location.hostname === '127.0.0.1');
+// Played in a browser from the Worker (game1.abhiramg.in or a *.workers.dev preview)? Use that same host.
+const SAME_HOST = location.hostname !== 'appassets.androidplatform.net' && !(LOCAL_DEV && location.port === '8765')
+  ? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws` : null;
 const RED = new THREE.Color(3.2, 0.5, 0.45), ORANGE = new THREE.Color(3.2, 1.4, 0.4);
 const $ = id => document.getElementById(id);
 
@@ -137,7 +140,7 @@ async function main() {
   // ================= lobby UI =================
   const nameEl = $('name'), statusEl = $('status'), codeEl = $('code'), serverEl = $('server');
   nameEl.value = store.get('ar_name', '') || 'PILOT-' + Math.floor(100 + Math.random() * 900);
-  serverEl.value = store.get('ar_server', '') || (LOCAL_DEV ? 'ws://localhost:6767/ws' : DEFAULT_SERVER);
+  serverEl.value = store.get('ar_server', '') || SAME_HOST || (LOCAL_DEV ? 'ws://localhost:6767/ws' : DEFAULT_SERVER);
   const buttons = ['quick', 'create', 'join'].map($);
   function setButtons(on) { for (const b of buttons) b.disabled = !on; }
   function setStatus(text, cls) { statusEl.textContent = text; statusEl.className = cls; }
