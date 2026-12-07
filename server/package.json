@@ -1,6 +1,6 @@
 {
   "name": "orbit-dash-server",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Orbit Dash Arena multiplayer server (WebSocket deathmatch rooms). No dependencies.",
   "main": "server.js",
   "private": true,

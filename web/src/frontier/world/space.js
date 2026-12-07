@@ -192,6 +192,49 @@ export function createSpaceWorld(ctx, plan) {
     if (look.emissive) { const e = look.emissive; nm.emissiveNode = base.rgb.mul(base.rgb).mul(vec3(e[0], e[1], e[2]).mul(1.6)); }
     planetMesh.material = nm; mats.push(nm);
   }
+  // ============ distant planets: a ringed gas giant + worlds of the other planet types (scenery, out of reach) ============
+  // Own RNG so the rest of the sector layout (and the Arena server's copy of it) stays the same.
+  const backdrops = [];
+  {
+    const RB = mulberry32((seed ^ 0xb4c7d15) >>> 0);
+    const pDir = planetPos.clone().normalize(), dirs = [];
+    const others = Object.keys(ENVIRONMENTS).filter(id => id !== envId);
+    for (let i = others.length - 1; i > 0; i--) { const j = Math.floor(RB() * (i + 1)); const t = others[i]; others[i] = others[j]; others[j] = t; }
+    const n = isPhone ? 3 : 4;
+    for (let i = 0; i < n; i++) {
+      let dir = null;
+      for (let t = 0; t < 60 && !dir; t++) {
+        const th = RB() * TAU, y = (RB() - 0.5) * 0.9, s = Math.sqrt(1 - y * y);
+        const d = new THREE.Vector3(Math.cos(th) * s, y, Math.sin(th) * s);
+        if (d.dot(pDir) > Math.cos(0.75) || d.dot(sunDir) > Math.cos(0.45)) continue;
+        if (dirs.some(o => o.dot(d) > Math.cos(0.6))) continue;
+        dir = d;
+      }
+      if (!dir) continue;
+      dirs.push(dir);
+      let bdef, dist;
+      if (i === 0) {                                     // gas giant with rings
+        const hue = RB(), c = (h, s, l) => { const k = new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l); return [k.r * 255, k.g * 255, k.b * 255]; };
+        bdef = { key: 'frontier-bg-gas-' + (seed % 7), name: 'GIANT', type: 'gas', paint: 'gas', r: 900 + RB() * 300, seed: RB() * 100,
+          stops: [[0, c(hue, 0.45, 0.3)], [0.3, c(hue + 0.04, 0.45, 0.55)], [0.55, c(hue + 0.08, 0.35, 0.82)], [0.8, c(hue - 0.03, 0.5, 0.45)], [1, c(hue, 0.3, 0.85)]],
+          turb: 0.1 + RB() * 0.08, freq: 9 + RB() * 6, detail: 0.45, tilt: 0.2 + RB() * 0.4, spin: 0.01,
+          atmo: { c: c(hue, 0.6, 0.7).map(v => v / 255), p: 3, s: 0.9, k: 1.025 },
+          ring: RB() < 0.65 ? 'saturn' : 'uranus', gap: 60, ringColors: [c(hue + 0.05, 0.25, 0.55), c(hue + 0.08, 0.2, 0.85)] };
+        dist = 8200 + RB() * 1200;
+      } else {                                           // another planet type, its own look
+        const id = others[(i - 1) % others.length], lk = ENVIRONMENTS[id].planetLook;
+        bdef = { key: 'frontier-bg-' + id, name: ENVIRONMENTS[id].name, type: 'rocky', paint: lk.paint, r: 380 + RB() * 320,
+          seed: 11 + (hashString(id) % 50), tilt: RB() * 0.5, spin: 0.012,
+          stops: stopsOf(lk.stops), ocean: stopsOf(lk.ocean), land: stopsOf(lk.land),
+          desert: lk.desert !== undefined ? C255(lk.desert) : undefined, sea: lk.sea, clouds: !!lk.clouds && !isPhone, atmo: lk.atmo };
+        dist = 4600 + RB() * 2600;
+      }
+      const b = bodies.create(bdef, { x: 1, y: 0 });
+      b.group.position.copy(dir).multiplyScalar(dist);
+      b.group.traverse(o => { if (o.isMesh && o.material && o.material.map) bodyMaps.push(o.material.map); });
+      backdrops.push(b);
+    }
+  }
   const planet = { position: planetPos, radius: PLANET_R, name: plan.planetName || def.name, envId };
   const planetCol = sphereCollider(planetPos.x, planetPos.y, planetPos.z, PLANET_R, null);
   const moonCol = sphereCollider(moonPos.x, moonPos.y, moonPos.z, moonR * 0.98, null);
@@ -413,6 +456,7 @@ export function createSpaceWorld(ctx, plan) {
       const cam = cx && cx.camera;
       if (cam) sky.position.copy(cam.position);
       body.update(dt, cam);
+      for (let i = 0; i < backdrops.length; i++) backdrops[i].update(dt, cam);
       if (bodies.baking) bodies.runBakes(isPhone ? 2.5 : 4);
       if (ring) ring.rotateY(dt * 0.045);
       const p = cx && cx.player, pp = p && p.position;
@@ -553,6 +597,7 @@ export function createSpaceWorld(ctx, plan) {
       alive = false;
       if (group.parent) group.parent.remove(group);
       body.dispose();
+      for (const b of backdrops) b.dispose();
       for (const t of bodyMaps) t.dispose();          // GPU copies only; bodies.js keeps the baked pixels cached
       for (const p of pools) p.dispose();
       for (const g of geos) g.dispose();

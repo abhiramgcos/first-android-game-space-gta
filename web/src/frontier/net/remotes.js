@@ -26,7 +26,7 @@ export function createRemotes(ctx) {
     obj.visible = false;
     r = { id, name: name || 'PILOT', isRemote: true, type: 'pilot', radius: 2.8, alive: false, hp: 200, maxHp: 200,
       isObjective: false, static: false, position: new THREE.Vector3(), velocity: new THREE.Vector3(),
-      quaternion: new THREE.Quaternion(), object: obj, marker, buf: [], kills: 0, deaths: 0, boost: false };
+      quaternion: new THREE.Quaternion(), object: obj, marker, buf: [], kills: 0, deaths: 0, boost: false, flags: 0 };
     byId.set(id, r); list.push(r);
     return r;
   }
@@ -43,7 +43,7 @@ export function createRemotes(ctx) {
     const r = byId.get(e[0]); if (!r) return;
     r.hp = e[12] + e[13];
     const alive = e[14] === 1;
-    if (!alive) { r.alive = false; r.object.visible = false; r.buf.length = 0; return; }
+    if (!alive) { r.alive = false; r.flags = 0; r.object.visible = false; r.buf.length = 0; return; }
     if (!r.alive) { r.buf.length = 0; r.position.set(e[1], e[2], e[3]); r.quaternion.set(e[4], e[5], e[6], e[7]); }
     r.alive = true; r.object.visible = true;
     const s = r.buf.length >= 10 ? r.buf.shift() : {};
@@ -71,13 +71,13 @@ export function createRemotes(ctx) {
         _qa.set(s0.qx, s0.qy, s0.qz, s0.qw); _qb.set(s1.qx, s1.qy, s1.qz, s1.qw);
         r.quaternion.slerpQuaternions(_qa, _qb, a);
         r.velocity.set(s1.vx, s1.vy, s1.vz);
-        r.boost = (s1.f & 1) === 1;
+        r.boost = (s1.f & 1) === 1; r.flags = s1.f;
       } else {
         const ex = Math.max(0, Math.min(MAX_EXTRAP_S, (rt - s0.t) / 1000));
         r.position.set(s0.x + s0.vx * ex, s0.y + s0.vy * ex, s0.z + s0.vz * ex);
         r.quaternion.set(s0.qx, s0.qy, s0.qz, s0.qw);
         r.velocity.set(s0.vx, s0.vy, s0.vz);
-        r.boost = (s0.f & 1) === 1;
+        r.boost = (s0.f & 1) === 1; r.flags = s0.f;
       }
       r.object.position.copy(r.position);
       r.object.quaternion.copy(r.quaternion);

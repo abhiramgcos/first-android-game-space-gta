@@ -29,12 +29,14 @@
   button:active{transform:scale(.97)}
   button.primary{background:linear-gradient(135deg,rgba(255,70,100,.45),rgba(70,120,255,.3));border-color:rgba(255,120,140,.8);flex:1}
   button[disabled]{opacity:.4;pointer-events:none}
+  .seg button{flex:1;padding:9px 10px;font-size:13px;opacity:.7}
+  .seg button.sel{opacity:1;background:rgba(95,227,255,.18);border-color:#5fe3ff;color:#bff4ff}
   #status{font-size:13px;margin:6px 0 2px;min-height:18px}
   #status.ok{color:#6dff9a} #status.bad{color:#ff6a7a} #status.wait{color:#ffd25a}
   details{margin-top:8px;font-size:12px;opacity:.85}
   summary{cursor:pointer;opacity:.7}
   .help{font-size:11px;opacity:.55;line-height:1.4;margin-top:8px}
-  #board{position:fixed;left:10px;top:118px;z-index:2;pointer-events:none;font:700 12px system-ui;
+  #board{position:fixed;left:10px;top:178px;z-index:2;pointer-events:none;font:700 12px system-ui;
     background:rgba(4,8,16,.5);border-radius:10px;padding:6px 10px;min-width:150px}
   #board .r{display:flex;justify-content:space-between;gap:12px;padding:1px 0;opacity:.9}
   #board .me{color:#5fe3ff} #board .h{opacity:.55;font-size:10px;letter-spacing:.12em}
@@ -47,8 +49,9 @@
 <div id="lobby">
   <div class="card">
     <h1>ORBIT DASH <span>ARENA</span></h1>
-    <div class="sub">ONLINE DEATHMATCH · UP TO 8 PILOTS</div>
+    <div class="sub">ONLINE DEATHMATCH · PVP OR VS BOTS · UP TO 8 PILOTS</div>
     <div class="row"><label>PILOT</label><input id="name" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your call sign"></div>
+    <div class="row seg"><label>MODE</label><button id="m_pvp" class="sel">⚔ PVP</button><button id="m_bots">⚙ VS BOTS</button></div>
     <div id="status" class="wait">Connecting…</div>
     <div class="row">
       <button class="primary" id="quick" disabled>QUICK MATCH</button>
@@ -63,8 +66,9 @@
       <summary>Server</summary>
       <div class="row"><input id="server" autocomplete="off" spellcheck="false"><button id="reconnect">CONNECT</button></div>
     </details>
-    <div class="help">First to 10 kills or 5 minutes wins. Share a room code with friends to fight together.
-      Steer with the left thumb, hold FIRE, lock on and tap MISSILE.</div>
+    <div class="help">First to 10 kills or 5 minutes wins. PVP rooms are players only; VS BOTS rooms add AI pilots
+      (they make room as friends join). Fly through power-ups: laser, aegis shield, nets, infinity boost, overdrive,
+      double damage, EMP, missile storm, nano repair. Steer with the left thumb, hold FIRE, lock on and tap MISSILE.</div>
   </div>
 </div>
 <script type="module" src="js/arena.js"></script>

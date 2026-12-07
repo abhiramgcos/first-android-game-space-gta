@@ -221,6 +221,8 @@ export function createPlayer(ctx) {
     aimTarget: null, aimPoint: new THREE.Vector3(),     // aim-assist target and the point the guns converge on
     stats, upgrades, lastUpgrade: null,
     bank: 0, boundaryWarning: 0, hazard: null, invuln: 0, jumpReady: 1,
+    // power-up timers (s left; nets = charges). Set by entities/powers.js; netted = caught in an enemy net (slowed)
+    pw: { laser: 0, aegis: 0, net: 0, nets: 0, infinity: 0, overdrive: 0, damage: 0, storm: 0, nano: 0, netted: 0 },
     forward(out) { return (out || new THREE.Vector3()).set(0, 0, -1).applyQuaternion(quaternion); },
     up(out) { return (out || new THREE.Vector3()).set(0, 1, 0).applyQuaternion(quaternion); },
     right(out) { return (out || new THREE.Vector3()).set(1, 0, 0).applyQuaternion(quaternion); },
@@ -303,6 +305,14 @@ export function createPlayer(ctx) {
     if (!api.alive || !(amount > 0)) return 0;
     const hazard = source === 'hazard';
     if (!hazard && api.invuln > 0) return 0;
+    if (api.pw.aegis > 0) {                    // AEGIS bubble soaks everything
+      if (!hazard && C.fx && C.fx.shieldHit) {
+        if (fromPoint && typeof fromPoint.x === 'number') _hd.subVectors(fromPoint, position); else _hd.set(0, 0, -1).applyQuaternion(quaternion);
+        _hd.normalize(); _hp.copy(position).addScaledVector(_hd, api.radius * 2.2);
+        C.fx.shieldHit(_hp, _hd);
+      }
+      return 0;
+    }
     amount *= 1 - (stats.armor || 0);
     // direction from the ship toward the attacker
     if (fromPoint && typeof fromPoint.x === 'number') _hd.set(fromPoint.x - position.x, fromPoint.y - position.y, fromPoint.z - position.z);
@@ -350,18 +360,22 @@ export function createPlayer(ctx) {
 
   // ================= flight =================
   function throttle(dt, inp, slowK) {
-    const s = stats;
-    api.boosting = !!inp.boost && !boostLock && api.energy > 0;
+    const s = stats, inf = api.pw.infinity > 0;
+    if (api.pw.netted > 0) slowK *= 0.3;
+    api.boosting = !!inp.boost && (inf || (!boostLock && api.energy > 0));
     if (api.boosting) {
-      api.energy -= s.boostDrain * dt;
-      if (api.energy <= 0) { api.energy = 0; boostLock = true; }
+      if (inf) { api.energy = 1; boostLock = false; }
+      else {
+        api.energy -= s.boostDrain * dt;
+        if (api.energy <= 0) { api.energy = 0; boostLock = true; }
+      }
       boostIdle = 0;
     } else {
       boostIdle += dt;
       if (boostIdle > ENERGY_REGEN_DELAY) api.energy = Math.min(1, api.energy + ENERGY_REGEN * dt);
       if (boostLock && api.energy >= BOOST_RELOCK) boostLock = false;
     }
-    const want = (api.boosting ? s.boostSpeed : inp.brake ? s.brakeSpeed : s.cruise) * slowK;
+    const want = (api.boosting ? s.boostSpeed * (inf ? 1.22 : 1) : inp.brake ? s.brakeSpeed : s.cruise) * slowK;
     fwdSpeed = damp(fwdSpeed, want, want > fwdSpeed ? (api.boosting ? 2.2 : 1.3) : 2.6, dt);
   }
 
@@ -627,11 +641,12 @@ export function createPlayer(ctx) {
     boltSpec.homing = s.homing;
     boltSpec.target = s.homing > 0 ? (tgt || (api.locked ? api.lockTarget : null)) : null;
     boltSpec.color = s.plasma > 0 ? PLASMA_COLOR : BOLT_COLOR;
-    boltSpec.damage = s.damage * (s.twin >= 2 ? 0.75 : s.twin === 1 ? 0.8 : 1);
+    const dmgK = api.pw.damage > 0 ? 2 : 1;
+    boltSpec.damage = s.damage * dmgK * (s.twin >= 2 ? 0.75 : s.twin === 1 ? 0.8 : 1);
     if (s.twin >= 1) { fireGun(W, fx, GUN_L); fireGun(W, fx, GUN_R); if (s.twin >= 2) fireGun(W, fx, GUN_NOSE); }
     else { gunSide ^= 1; fireGun(W, fx, gunSide ? GUN_R : GUN_L); }
     if (s.spread > 0) {
-      boltSpec.damage = s.damage * 0.55; boltSpec.life = s.boltLife * 0.65; boltSpec.size = s.boltSize * 0.85;
+      boltSpec.damage = s.damage * 0.55 * dmgK; boltSpec.life = s.boltLife * 0.65; boltSpec.size = s.boltSize * 0.85;
       boltSpec.homing = 0; boltSpec.target = null;
       _mz.copy(GUN_NOSE).applyQuaternion(_qv).add(position);
       _d.subVectors(_aim, _mz).normalize();
@@ -641,20 +656,29 @@ export function createPlayer(ctx) {
         _v.copy(_d).applyAxisAngle(_ax, -i * SPREAD_ANGLE); W.fireBolt('player', _mz, _v, boltSpec);
       }
     }
-    fireCd += 1 / s.fireRate;
+    fireCd += 1 / (s.fireRate * (api.pw.overdrive > 0 ? 2 : 1));
     sfx('laser');
   }
   function launchMissile(W) {
-    missileCd = MISSILE_COOLDOWN;
-    if (api.missiles <= 0 || !W || !W.fireMissile) { sfx('click'); return; }
+    const pw = api.pw, P = C.powers;
+    const tg = api.locked && api.lockTarget && api.lockTarget.alive !== false ? api.lockTarget : null;   // dumb-fire without a lock
     _qv.copy(quaternion).multiply(visual.quaternion);
+    if (pw.nets > 0 && P && P.launchNet) {                         // NET LAUNCHER replaces missiles while it has charges
+      missileCd = 0.6;
+      _mz.copy(GUN_NOSE).applyQuaternion(_qv).add(position);
+      P.launchNet(_mz, _f, tg || api.aimTarget, Math.max(60, fwdSpeed));
+      if (--pw.nets <= 0) pw.net = 0;
+      return;
+    }
+    const storm = pw.storm > 0;
+    missileCd = storm ? 0.13 : MISSILE_COOLDOWN;
+    if ((!storm && api.missiles <= 0) || !W || !W.fireMissile) { sfx('click'); return; }
     pylonSide ^= 1;
     _mz.copy(pylonSide ? PYLON_R : PYLON_L).applyQuaternion(_qv).add(position);
-    const tg = api.locked && api.lockTarget && api.lockTarget.alive !== false ? api.lockTarget : null;   // dumb-fire without a lock
     missileSpec.speed = Math.max(60, fwdSpeed) + 45;
-    missileSpec.damage = stats.missileDamage;
-    W.fireMissile('player', _mz, _f, tg, missileSpec);
-    api.missiles--;
+    missileSpec.damage = stats.missileDamage * (pw.damage > 0 ? 2 : 1);
+    W.fireMissile('player', _mz, _f, tg || (storm ? api.aimTarget : null), missileSpec);
+    if (!storm) api.missiles--;
   }
   function combat(dt, inp) {
     fireCd -= dt; missileCd -= dt;
@@ -682,7 +706,15 @@ export function createPlayer(ctx) {
       const a = tgt && inCone(tgt, COS_AUTO, AUTO_RANGE) ? tgt : E.nearestInCone(position, _f, COS_AUTO, AUTO_RANGE);
       trigger = !!(a && a.alive !== false);
     }
-    if (trigger && fireCd <= 0 && W && W.fireBolt) shoot(W, tgt, effSpeed);
+    const P = C.powers;
+    if (api.pw.laser > 0 && P && P.laser) {                        // LASER BEAM replaces the blasters
+      if (trigger) {
+        _qv.copy(quaternion).multiply(visual.quaternion);
+        _mz.copy(GUN_NOSE).applyQuaternion(_qv).add(position);
+        _d.subVectors(_aim, _mz); if (_d.lengthSq() < 1e-6) _d.copy(_f); _d.normalize();
+        P.laser(dt, _mz, _d, api.pw.damage > 0 ? 2 : 1);
+      } else P.laser(dt, null);
+    } else if (trigger && fireCd <= 0 && W && W.fireBolt) shoot(W, tgt, effSpeed);
     if (inp.missile && missileCd <= 0) launchMissile(W);
   }
 
@@ -740,6 +772,10 @@ export function createPlayer(ctx) {
     clock += dt;
     if (!api.alive) { api.boosting = false; return; }
     if (api.invuln > 0) api.invuln = Math.max(0, api.invuln - dt);
+    const pw = api.pw;
+    for (const k in pw) if (k !== 'nets' && pw[k] > 0) pw[k] = Math.max(0, pw[k] - dt);
+    if (pw.net <= 0) pw.nets = 0;
+    if (pw.nano > 0 && !C.netAuthority && api.hull < api.maxHull) api.hull = Math.min(api.maxHull, api.hull + 9 * dt);
     jumpCd -= dt; jumpLock -= dt; padCd -= dt; collideCd -= dt; alarmCd -= dt; hazardSfx -= dt;
     api.jumpReady = jumpCd <= 0 ? 1 : 1 - jumpCd / JUMP_COOLDOWN;
 
@@ -807,6 +843,7 @@ export function createPlayer(ctx) {
   function setVisible(v) { visibleWanted = !!v; object.visible = visibleWanted && api.alive; }
   function reset() {
     for (const k in upgrades) delete upgrades[k];
+    for (const k in api.pw) api.pw[k] = 0;
     recomputeStats();
     api.hull = api.maxHull; api.shield = api.maxShield; api.energy = 1; api.missiles = api.maxMissiles;
     api.alive = true; api.mode = 'space'; api.boosting = false; api.invuln = 0; api.hazard = null; api.lastUpgrade = null;

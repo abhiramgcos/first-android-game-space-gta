@@ -29,7 +29,7 @@ Run "$Bt\aapt2.exe" compile --dir "$Here\res" -o "$Out\res.zip"
 # Assets are added in step 4 instead of with -A: on Windows aapt2 stores nested asset paths with
 # backslashes (assets/js\x.js), which Android cannot find.
 Run "$Bt\aapt2.exe" link -o "$Out\base.apk" -I $Jar --manifest "$Here\AndroidManifest.xml" `
-    --java "$Out\gen" --min-sdk-version 26 --target-sdk-version 35 --version-code 4 --version-name 4.0 "$Out\res.zip"
+    --java "$Out\gen" --min-sdk-version 26 --target-sdk-version 35 --version-code 5 --version-name 5.0 "$Out\res.zip"
 
 Write-Host "2/6 Compiling Java"
 $srcs = Get-ChildItem "$Here\src", "$Out\gen" -Recurse -Filter *.java | ForEach-Object FullName

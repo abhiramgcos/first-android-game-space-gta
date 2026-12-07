@@ -17,6 +17,7 @@ import { createDirector } from './game/director.js';
 import { UPGRADES } from './game/upgrades.js';
 import { createSpaceWorld } from './world/space.js';
 import { createSurfaceWorld } from './world/surface.js';
+import { createPowers } from './entities/powers.js';
 import { ENVIRONMENTS } from './world/environments.js';
 import { createHUD } from './ui/hud.js';
 import { createInput } from './ui/input.js';
@@ -82,6 +83,7 @@ async function main() {
   ctx.pickups = createPickups(ctx);
   ctx.player = createPlayer(ctx);
   ctx.director = createDirector(ctx);
+  ctx.powers = createPowers(ctx);
   const { player, director, audio, fx } = ctx;
 
   const cockpit = createCockpit();
@@ -122,7 +124,7 @@ async function main() {
     if (spaceWorld) { detach(spaceWorld); spaceWorld.dispose(); spaceWorld = null; }
     ctx.world = null;
   }
-  function clearEntities() { ctx.enemies.clear(); ctx.weapons.clear(); ctx.pickups.clear(); fx.clear(); }
+  function clearEntities() { ctx.enemies.clear(); ctx.weapons.clear(); ctx.pickups.clear(); ctx.powers.clear(); fx.clear(); }
   function buildSector(i) {
     disposeWorlds();
     sector = i;
@@ -316,11 +318,12 @@ async function main() {
       ctx.enemies.update(dt, ctx);
       ctx.weapons.update(dt, ctx);
       ctx.pickups.update(dt, ctx);
+      ctx.powers.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
       director.update(dt, ctx);
       audio.engine(true, player.throttle01 != null ? player.throttle01 : 0.5, !!player.boosting);
     } else if (state === 'dying') {
-      ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx);
+      ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx); ctx.powers.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
       if (stateT > 1.8) { state = 'over'; stateT = 0; }
     } else if (state === 'transition') {
@@ -386,6 +389,7 @@ async function main() {
     S.muted = audio.muted;
     S.joystick = input.joystick || null;
     S.showControls.brake = ctx.phase === 'space'; S.showControls.jump = ctx.phase === 'surface';
+    if (state === 'play' || state === 'dying') ctx.powers.hud(S, project, W, H); else { S.powers = null; S.items = null; }
 
     // targets, radar, aim, lock
     S.targets.length = 0; S.radar.blips.length = 0; S.lock = null;
@@ -463,6 +467,7 @@ async function main() {
     exitSurface() { if (state === 'play' && ctx.phase === 'surface') beginTransition('up'); },
     jump() { if (state === 'play' && ctx.phase === 'space') beginTransition('jump'); },
     openGate() { return spaceWorld && spaceWorld.activateJumpGate(); },
+    power(id) { return ctx.powers.activate(id); },
     killAll() { const l = ctx.enemies.list.slice(); for (const e of l) ctx.enemies.damage(e, 1e6, e.position, 'player'); }
   };
 

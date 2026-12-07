@@ -12,8 +12,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { InstancedPool } from '../core/pool.js';
 import { pickWeighted, clamp } from '../core/util.js';
 import { UPGRADE_BY_ID, upgradeLabel } from '../game/upgrades.js';
+import { POWERUP_BY_ID, pickPowerup } from '../game/powerups.js';
 
-export const PICKUP_KINDS = ['repair', 'shield', 'missiles', 'energy', 'credits', 'core', 'upgrade'];
+export const PICKUP_KINDS = ['repair', 'shield', 'missiles', 'energy', 'credits', 'core', 'upgrade', 'power'];
 const INFO = {
   repair:   { color: '#5dff7a', glow: [0.45, 2.6, 0.7],  cap: 24, size: 1.3 },
   shield:   { color: '#4fa8ff', glow: [0.5, 1.4, 3.4],   cap: 24, size: 1.3 },
@@ -21,7 +22,8 @@ const INFO = {
   energy:   { color: '#5fe3ff', glow: [0.4, 2.4, 3.2],   cap: 24, size: 1.3 },
   credits:  { color: '#ffe14f', glow: [2.8, 2.2, 0.4],   cap: 64, size: 1.15 },
   core:     { color: '#ff4fd8', glow: [3.2, 0.6, 2.7],   cap: 16, size: 1.6, beacon: true },
-  upgrade:  { color: '#ffc83c', glow: [3.0, 2.0, 0.35],  cap: 16, size: 1.6, beacon: true }
+  upgrade:  { color: '#ffc83c', glow: [3.0, 2.0, 0.35],  cap: 16, size: 1.6, beacon: true },
+  power:    { color: '#ffffff', glow: [2.5, 2.5, 2.5],   cap: 24, size: 2.1, beacon: true }   // tinted per power-up (game/powerups.js)
 };
 const MAX_PICKUPS = 160;
 const COLLECT_R = 5;
@@ -131,7 +133,20 @@ function beaconGeo() {      // unit-height open column (base at y = 0) fading to
   const inner = new THREE.CylinderGeometry(0.32, 0.32, 1, 6, 1, true); inner.translate(0, 0.5, 0);
   return mergeGeometries([shade(prep(outer, 1, 1, 1), 0.55), shade(prep(inner, 1, 1, 1), 1.4)]);
 }
-const BUILDERS = { repair: repairGeo, shield: shieldGeo, missiles: missilesGeo, energy: energyGeo, credits: creditsGeo, core: coreGeo, upgrade: upgradeGeo };
+function powerGeo() {        // power-up orb: faceted core inside two tilted rings with four fins (white: tinted per instance)
+  const core = new THREE.IcosahedronGeometry(0.62, 0);
+  const shell = new THREE.IcosahedronGeometry(0.9, 0);
+  const ringA = new THREE.TorusGeometry(1.25, 0.07, 4, 24); ringA.rotateX(Math.PI / 2);
+  const ringB = new THREE.TorusGeometry(1.08, 0.06, 4, 22); ringB.rotateX(Math.PI / 2 + 1.0);
+  const parts = [prep(core, 1.6, 1.6, 1.6), prep(ringA, 1.25, 1.25, 1.25), prep(ringB, 0.95, 0.95, 0.95)];
+  const sh = prep(shell, 0.22, 0.22, 0.22); parts.push(sh);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2, f = new THREE.OctahedronGeometry(0.2, 0); f.scale(1, 2.2, 1);
+    f.translate(Math.cos(a) * 1.25, 0, Math.sin(a) * 1.25); parts.push(prep(f, 1.4, 1.4, 1.4));
+  }
+  return mergeGeometries(parts);
+}
+const BUILDERS = { repair: repairGeo, shield: shieldGeo, missiles: missilesGeo, energy: energyGeo, credits: creditsGeo, core: coreGeo, upgrade: upgradeGeo, power: powerGeo };
 
 export function createPickups(ctx) {
   const scene = ctx.scene;
@@ -151,12 +166,13 @@ export function createPickups(ctx) {
   const list = [], free = [];
   for (let i = 0; i < MAX_PICKUPS; i++) {
     free.push({ kind: '', position: new THREE.Vector3(), velocity: new THREE.Vector3(), life: Infinity, age: 0, phase: 0,
-      slot: -1, beacon: -1, pull: 0, attracted: false, settled: false, ground: -Infinity });
+      slot: -1, beacon: -1, pull: 0, attracted: false, settled: false, ground: -Infinity,
+      power: '', netId: 0, claimT: 0, tint: new THREE.Color(1, 1, 1) });
   }
 
   const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _c = new THREE.Color();
   const UP = new THREE.Vector3(0, 1, 0), ZERO_S = new THREE.Vector3(0, 0, 0);
-  const DROP = [['credits', 46], ['energy', 12], ['missiles', 11], ['shield', 11], ['repair', 9], ['upgrade', 3]];
+  const DROP = [['credits', 46], ['energy', 12], ['missiles', 11], ['shield', 11], ['repair', 9], ['upgrade', 3], ['power', 6]];
   const payloads = [];
   for (let i = 0; i < 4; i++) payloads.push({ kind: '', position: new THREE.Vector3(), label: '', color: '', credits: 0, score: 0 });
   let payIdx = 0, t = 0;
@@ -208,8 +224,17 @@ export function createPickups(ctx) {
     if (opts && opts.velocity) p.velocity.copy(opts.velocity); else p.velocity.set(0, 0, 0);
     p.life = opts && opts.life > 0 ? opts.life : Infinity;
     p.age = 0; p.phase = rand() * Math.PI * 2; p.pull = 0; p.attracted = false; p.settled = false;
+    p.netId = opts && opts.netId ? opts.netId : 0; p.claimT = 0; p.power = '';
+    if (kind === 'power') {
+      const w = ctx.world;
+      p.power = opts && POWERUP_BY_ID[opts.power] ? opts.power : pickPowerup(rand, w && w.envId, w && w.kind === 'surface' ? 'surface' : 'space');
+      const g = POWERUP_BY_ID[p.power].glow; p.tint.setRGB(g[0] * 0.55, g[1] * 0.55, g[2] * 0.55);
+    } else p.tint.setRGB(1, 1, 1);
     p.beacon = INFO[kind].beacon ? beacons.alloc() : -1;
-    if (p.beacon >= 0) { beacons.setColor(p.beacon, beaconCol[kind]); if (p.beacon >= beacons.mesh.count) beacons.mesh.count = p.beacon + 1; }
+    if (p.beacon >= 0) {
+      beacons.setColor(p.beacon, kind === 'power' ? _c.copy(p.tint).multiplyScalar(0.36) : beaconCol[kind]);
+      if (p.beacon >= beacons.mesh.count) beacons.mesh.count = p.beacon + 1;
+    }
     if (slot >= pool.mesh.count) pool.mesh.count = slot + 1;
     // on planets: never inside the ground (pickups float over water / lava too)
     const g = groundAt(ctx.world, p.position.x, p.position.z);
@@ -252,6 +277,7 @@ export function createPickups(ctx) {
     let sc = info.size;
     if (p.age < 0.35) { const k = p.age / 0.35; sc *= 0.2 + 0.8 * (1 + 2.2 * (k - 1) ** 3 + 1.2 * (k - 1) ** 2); }   // pop-in (ease-out-back)
     if (p.life < BLINK_TIME && Math.sin(p.life * 16) < -0.2) sc = 0.0001;                                          // about to expire
+    if (p.claimT > 0) sc = 0.0001;                                                                                  // Arena: claimed, waiting for the server
     const spin = t * (p.kind === 'credits' ? 2.8 : p.kind === 'core' ? 0.9 : 1.5) + p.phase;
     const tilt = p.kind === 'credits' ? 0 : 0.22 * Math.sin(t * 1.3 + p.phase);
     _e.set(tilt, spin, 0);
@@ -260,7 +286,7 @@ export function createPickups(ctx) {
     if (!p.attracted) _p.y += Math.sin(t * 2.4 + p.phase) * 0.35;
     pools[p.kind].setTransform(p.slot, _p, _q, sc);
     const pulse = (0.82 + 0.25 * Math.sin(t * 4 + p.phase)) * (p.attracted ? 1.4 : 1);
-    pools[p.kind].setColor(p.slot, _c.setRGB(pulse, pulse, pulse));
+    pools[p.kind].setColor(p.slot, _c.copy(p.tint).multiplyScalar(pulse));
     if (p.beacon >= 0) {
       // a tall faint light column; thins out when the player is close so it never fogs the view
       let width = 2.2;
@@ -277,6 +303,17 @@ export function createPickups(ctx) {
 
   function collect(p, c) {
     const pl = c.player;
+    if (p.kind === 'power') {
+      const P = POWERUP_BY_ID[p.power];
+      if (p.netId) { if (c.onClaimItem) c.onClaimItem(p.netId); return; }     // Arena: the server decides who got it
+      if (c.powers) c.powers.activate(p.power);
+      const e = payloads[payIdx = (payIdx + 1) & 3];
+      e.kind = 'power'; e.position.copy(p.position); e.label = P ? P.name + (P.desc ? ' · ' + P.desc.toUpperCase() : '') : 'POWER-UP';
+      e.color = P ? P.color : '#fff'; e.credits = 0; e.score = 40;
+      if (c.fx && c.fx.sparks) c.fx.sparks(p.position, UP, glow.power, 18);
+      if (c.events) c.events.emit('pickupCollected', e);
+      return;
+    }
     const res = pl && pl.applyPickup ? pl.applyPickup(p.kind) : null;
     let label = '', color = INFO[p.kind].color, credits = 0;
     switch (p.kind) {
@@ -305,6 +342,16 @@ export function createPickups(ctx) {
     if (c.events) c.events.emit('pickupCollected', e);
   }
 
+  // true when the pickup is consumed now; Arena items are only hidden until the server's answer (removeNet)
+  function claimOrCollect(p, c) {
+    collect(p, c);
+    if (p.netId) { p.claimT = 1.5; p.attracted = false; p.velocity.set(0, 0, 0); return false; }
+    return true;
+  }
+  function removeNet(netId) {
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].netId === netId) { release(i); return true; }
+    return false;
+  }
   function update(dt, c) {
     c = c || ctx;
     if (!(dt > 0)) return;
@@ -318,11 +365,12 @@ export function createPickups(ctx) {
       const p = list[i];
       p.age += dt;
       if (p.life !== Infinity) { p.life -= dt; if (p.life <= 0) { release(i); continue; } }
+      if (p.claimT > 0) { p.claimT -= dt; render(p, null); continue; }
       let dx = 0, dy = 0, dz = 0, d2 = Infinity;
       if (alive) {
         dx = pl.position.x - p.position.x; dy = pl.position.y - p.position.y; dz = pl.position.z - p.position.z;
         d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 < col2) { collect(p, c); release(i); continue; }
+        if (d2 < col2) { if (claimOrCollect(p, c)) release(i); continue; }
         if (!p.attracted && d2 < magR2) { p.attracted = true; p.pull = 25; }
       }
       if (p.attracted && alive) {
@@ -332,7 +380,7 @@ export function createPickups(ctx) {
         const stepLen = Math.min(d, p.pull * dt);
         p.position.x += dx / d * stepLen; p.position.y += dy / d * stepLen; p.position.z += dz / d * stepLen;
         const ex = pl.position.x - p.position.x, ey = pl.position.y - p.position.y, ez = pl.position.z - p.position.z;
-        if (ex * ex + ey * ey + ez * ez < col2) { collect(p, c); release(i); continue; }
+        if (ex * ex + ey * ey + ez * ez < col2) { if (claimOrCollect(p, c)) release(i); continue; }
       } else if (!p.settled) {
         p.position.addScaledVector(p.velocity, dt);
         p.velocity.multiplyScalar(drag);
@@ -373,7 +421,7 @@ export function createPickups(ctx) {
   trimCounts();
 
   return {
-    spawn, drop, update, clear, list,
+    spawn, drop, update, clear, list, removeNet,
     meshes: PICKUP_KINDS.map(k => pools[k].mesh).concat([beacons.mesh]),
     dispose() { for (const k of PICKUP_KINDS) pools[k].dispose(); beacons.dispose(); }
   };

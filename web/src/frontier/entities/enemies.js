@@ -441,7 +441,7 @@ export function createEnemies(ctx) {
       fireT: 1 + Math.random(), burstLeft: 0, burstT: 0, barrel: 1, volley: 0, missileT: 4,
       flash: 0, smokeT: 0, aiAcc: 0, losT: 0, los: false, obsT: 0, nearObs: false, avoid: new THREE.Vector3(), minAlt: def.minAlt || 0,
       anchor: new THREE.Vector3(), hasAnchor: false, patrolR: 110, leash: 0, wanderA: 0, wp: new THREE.Vector3(), idleA: 0,
-      strafeSign: 1, weave: 0, bob: 0, spin: 0, bumpT: 0, distP: 0,
+      strafeSign: 1, weave: 0, bob: 0, spin: 0, bumpT: 0, distP: 0, netT: 0,
       hps: null, launchT: 6, children: 0, launchSide: 1, parent: null, cause: null
     };
   }
@@ -1254,7 +1254,11 @@ export function createEnemies(ctx) {
       // AI throttling: full rate near the player, every 2nd..4th step further out
       const k = dist < 450 ? 1 : dist < 900 ? 2 : dist < 1600 ? 3 : 4;
       e.aiAcc += dt;
-      if (k === 1 || (frame + e.id) % k === 0) {
+      if (e.netT > 0) {                       // caught in a NET / stunned by an EMP: no steering, no firing, drifting to a stop
+        e.netT -= dt; e.aiAcc = 0;
+        e.velocity.multiplyScalar(Math.exp(-3.5 * dt));
+        if (e.netT <= 0) e.netT = 0;
+      } else if (k === 1 || (frame + e.id) % k === 0) {
         const adt = Math.min(e.aiAcc, 0.1);
         e.aiAcc = 0;
         think(e, adt, dist);

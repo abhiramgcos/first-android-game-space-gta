@@ -16,7 +16,7 @@ sudo ./scripts/install.sh
 ## Install: option B, the .deb package
 
 ```bash
-sudo apt install ./server/dist/orbit-dash-server_1.0.0_all.deb
+sudo apt install ./server/dist/orbit-dash-server_1.1.0_all.deb
 ```
 
 You can also download the `.deb` from the repo's Releases page.

@@ -20,6 +20,8 @@ import { createCameraRig } from './camera.js';
 import { createCockpit } from '../voyage/cockpit.js';
 import { createNet } from './net/client.js';
 import { createRemotes } from './net/remotes.js';
+import { createPowers } from './entities/powers.js';
+import { POWERUP_BY_ID } from './game/powerups.js';
 
 setOrientation('landscape');
 const params = new URLSearchParams(location.search);
@@ -67,6 +69,9 @@ async function main() {
   ctx.pickups = createPickups(ctx);
   const remotes = createRemotes(ctx);
   ctx.enemies = remotes;
+  ctx.netAuthority = true;               // health is the server's: no local nano repair
+  const itemClaims = [], netClaims = [];
+  ctx.onClaimItem = id => { if (itemClaims.length < 4 && !itemClaims.includes(id)) itemClaims.push(id); };
   const { audio, fx, weapons } = ctx;
 
   // capture our own shots for the server (wrap before the player exists; it looks weapons up at fire time)
@@ -83,6 +88,13 @@ async function main() {
 
   ctx.player = createPlayer(ctx);
   const player = ctx.player;
+  ctx.powers = createPowers(ctx, {
+    arena: true,
+    onBeam(o, d, len) { if (outShots.length < 12) outShots.push([2, o.x, o.y, o.z, d.x, d.y, d.z, Math.round(len)]); },
+    onNetShot(o, d, tid) { if (outShots.length < 12) outShots.push([3, o.x, o.y, o.z, d.x, d.y, d.z, tid || 0]); },
+    onNetHit(t) { if (t && t.id && netClaims.length < 3) netClaims.push(t.id); }
+  });
+  const powers = ctx.powers;
   // health is server-owned: shots from other pilots never hurt locally; crashes are reported to the server
   const damage0 = player.damage;
   let envDmg = 0;
@@ -111,9 +123,10 @@ async function main() {
 
   // ================= game / room state =================
   let state = 'lobby';                 // lobby | play | dead | paused
+  let roomMode = store.get('ar_mode', 'pvp') === 'bots' ? 'bots' : 'pvp';
   let me = 0, roomCode = '', roomSeed = -1, killLimit = 10, timeLeft = 0, matchState = 'playing', interUntil = 0;
   let world = null, deadUntil = 0, killerName = '', winnerName = '';
-  const players = new Map();           // id -> { name, kills, deaths }
+  const players = new Map();           // id -> { name, kills, deaths, bot }
   const notices = [], damageDirs = [];
   let banner = null;
   const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _q1 = new THREE.Quaternion();
@@ -133,7 +146,7 @@ async function main() {
   player.reset(); player.setMode('space');
   player.placeAt(world.spawn.position, world.spawn.forward);
 
-  function notice(text, color) { if (notices.length >= 5) notices.shift(); notices.push({ text, color: color || '#fff', life: 3.2, alpha: 1 }); }
+  function notice(text, color) { if (notices.length >= 3) notices.shift(); notices.push({ text, color: color || '#fff', life: 3.2, alpha: 1 }); }
   function showBanner(text, sub) { banner = { text, sub, life: 3 }; }
   const nameOf = id => (id === me ? 'YOU' : (players.get(id) || {}).name || 'PILOT');
 
@@ -150,7 +163,15 @@ async function main() {
     hudCanvas.style.visibility = on ? 'hidden' : 'visible';
   }
   function cleanName() { const n = nameEl.value.replace(/[^A-Za-z0-9 _\-.]/g, '').trim().slice(0, 16) || 'PILOT'; store.set('ar_name', n); return n; }
-  function joinWith(msg) { audio.init(); net.send({ t: 'hello', name: cleanName(), v: 1 }); net.send(msg); setStatus('Joining…', 'wait'); }
+  function joinWith(msg) { audio.init(); msg.rm = roomMode; net.send({ t: 'hello', name: cleanName(), v: 1 }); net.send(msg); setStatus('Joining…', 'wait'); }
+  function setMode(m) {
+    roomMode = m; store.set('ar_mode', m);
+    $('m_pvp').classList.toggle('sel', m === 'pvp'); $('m_bots').classList.toggle('sel', m === 'bots');
+    $('quick').textContent = m === 'bots' ? 'PLAY VS BOTS' : 'QUICK MATCH';
+  }
+  $('m_pvp').onclick = () => setMode('pvp');
+  $('m_bots').onclick = () => setMode('bots');
+  setMode(roomMode);
   $('quick').onclick = () => joinWith({ t: 'join', mode: 'quick' });
   $('create').onclick = () => joinWith({ t: 'join', mode: 'create' });
   $('join').onclick = () => { const c = codeEl.value.toUpperCase().trim(); if (c.length === 4) joinWith({ t: 'join', mode: 'code', code: c }); else setStatus('Enter the 4-letter room code', 'bad'); };
@@ -162,7 +183,7 @@ async function main() {
     const rows = [...players.entries()].sort((a, b) => b[1].kills - a[1].kills || a[1].deaths - b[1].deaths);
     let html = `<div class="r h"><span>ROOM ${roomCode}</span><span>K / D</span></div>`;
     for (const [id, p] of rows) {
-      const n = (id === me ? '▶ ' : '') + p.name.replace(/[<>&]/g, '');
+      const n = (id === me ? '▶ ' : '') + (p.bot ? '⚙ ' : '') + p.name.replace(/[<>&]/g, '');
       html += `<div class="r${id === me ? ' me' : ''}"><span>${n}</span><span>${p.kills} / ${p.deaths}</span></div>`;
     }
     $('board').innerHTML = html;
@@ -195,18 +216,21 @@ async function main() {
   net.connect(serverEl.value.trim());
 
   function onJoined(m) {
-    me = m.you; roomCode = m.code; killLimit = m.kl || 10;
+    me = m.you; roomCode = m.code; killLimit = m.kl || 10; roomMode = m.rm === 'bots' ? 'bots' : 'pvp';
     players.clear(); remotes.removeAll();
-    for (const [id, name, kills, deaths] of m.players) {
-      players.set(id, { name, kills, deaths });
+    for (const [id, name, kills, deaths, bot] of m.players) {
+      players.set(id, { name, kills, deaths, bot: !!bot });
       if (id !== me) remotes.add(id, name);
     }
     buildWorld(m.seed, 'ARENA ' + m.code);
-    weapons.clear(); fx.clear();
+    weapons.clear(); fx.clear(); ctx.pickups.clear(); powers.clear(); itemClaims.length = 0; netClaims.length = 0;
+    if (Array.isArray(m.items)) for (const it of m.items) spawnItem(it[0], it[1], it[2], it[3], it[4]);
     respawnMe(m.spawn);
     showLobby(false);
     renderBoard();
-    showBanner(m.priv ? 'ROOM ' + m.code : 'ARENA ' + m.code, m.priv ? 'Share this code with friends' : `${m.players.length} pilot${m.players.length === 1 ? '' : 's'} in the arena`);
+    const nb = m.players.filter(p => p[4]).length, nh = m.players.length - nb;
+    showBanner(m.priv ? 'ROOM ' + m.code : (roomMode === 'bots' ? 'BOT BRAWL ' : 'ARENA ') + m.code,
+      m.priv ? 'Share this code with friends' : `${nh} pilot${nh === 1 ? '' : 's'}${nb ? ' · ' + nb + ' bots' : ''} · grab the power-ups`);
     input.reset(); input.calibrateTilt();
   }
   function respawnMe(s) {
@@ -216,11 +240,15 @@ async function main() {
     player.placeAt(_v1, _v2);
     state = 'play'; rig.snap();
   }
+  function spawnItem(id, kind, x, y, z) {
+    _v1.set(x, y, z);
+    ctx.pickups.spawn('power', _v1, { power: kind, netId: id });
+  }
   function leaveToLobby(sendLeave) {
     if (sendLeave) net.send({ t: 'leave' });
     state = 'lobby'; me = 0;
     remotes.removeAll(); players.clear();
-    weapons.clear(); fx.clear();
+    weapons.clear(); fx.clear(); ctx.pickups.clear(); powers.clear();
     audio.engine(false, 0, false);
     player.reset(); player.placeAt(world.spawn.position, world.spawn.forward);
     showLobby(true);
@@ -243,7 +271,7 @@ async function main() {
   function handleEvent(e, now) {
     switch (e[0]) {
       case 'join':
-        if (!players.has(e[1])) players.set(e[1], { name: e[2], kills: 0, deaths: 0 });
+        if (!players.has(e[1])) players.set(e[1], { name: e[2], kills: 0, deaths: 0, bot: !!e[3] });
         if (e[1] !== me) { remotes.add(e[1], e[2]); notice(e[2] + ' joined', '#9fe6ff'); }
         renderBoard(); break;
       case 'leave':
@@ -253,6 +281,13 @@ async function main() {
         if (e[1] === me) break;
         const r = remotes.byId.get(e[1]); if (!r) break;
         _v1.set(e[3], e[4], e[5]); _v2.set(e[6], e[7], e[8]).normalize();
+        if (e[2] === 2) { powers.remoteBeam(_v1, _v2, e[9] || 400); break; }
+        if (e[2] === 3) {
+          const tgt = e[9] === me ? player : remotes.byId.get(e[9]) || null;
+          powers.launchNet(_v1, _v2, tgt, 0, true);
+          if (e[9] === me) notice('NET INCOMING', '#9dff6a');
+          break;
+        }
         if (e[2] === 1) {
           const tgt = e[9] === me ? player : remotes.byId.get(e[9]) || null;
           fireMissile0(r, _v1, _v2, tgt, { damage: 0 });
@@ -307,6 +342,28 @@ async function main() {
         if (e[1] === me) { if (state === 'dead' || state === 'play') respawnMe(e.slice(2)); }
         else remotes.teleport(e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8]);
         break;
+      case 'item': spawnItem(e[1], e[2], e[3], e[4], e[5]); break;
+      case 'take': {
+        ctx.pickups.removeNet(e[1]);
+        const P = POWERUP_BY_ID[e[3]];
+        if (!P) break;
+        if (e[2] === me) { powers.activate(e[3]); notice(P.name + ' · ' + P.desc.toUpperCase(), P.color); }
+        else {
+          const r = remotes.byId.get(e[2]);
+          if (r && r.position.distanceTo(player.position) < 1500) notice(nameOf(e[2]) + ' got ' + P.short, P.color);
+        }
+        break;
+      }
+      case 'net': {
+        const [, victim, by, secs] = e;
+        if (victim === me) { player.pw.netted = secs || 4; notice((secs < 3 ? 'EMP STUN · ' : 'NETTED BY ') + nameOf(by), '#ff6a6a'); audio.play('alarm'); }
+        else if (by === me) notice('TRAPPED ' + nameOf(victim), '#9dff6a');
+        break;
+      }
+      case 'emp':
+        _v1.set(e[2], e[3], e[4]); powers.emp(_v1, false);
+        if (e[1] !== me && _v1.distanceTo(player.position) < 1200) notice(nameOf(e[1]) + ' fired an EMP', '#b58cff');
+        break;
       case 'match':
         if (e[1] === 'end') {
           winnerName = nameOf(e[2]);
@@ -350,6 +407,8 @@ async function main() {
     if (flying) player.update(dt, pausedMenu ? NEUTRAL : inp, ctx);
     remotes.update(dt, ctx);
     weapons.update(dt, ctx);
+    if (flying) ctx.pickups.update(dt, ctx);
+    powers.update(dt);
     if (world) world.update(dt, ctx);
     fx.update(dt, ctx);
     // the arena planet is solid here: bounce off it (and report the crash damage)
@@ -371,9 +430,11 @@ async function main() {
       const msg = { t: 'st', p: [p.x, p.y, p.z], q: [q.x, q.y, q.z, q.w], v: [v.x, v.y, v.z], f: player.boosting ? 1 : 0 };
       if (outShots.length) { msg.s = outShots.slice(); outShots.length = 0; }
       remotes.drainHits(hitsOut); if (hitsOut.length) msg.h = hitsOut.slice();
+      if (itemClaims.length) { msg.k = itemClaims.slice(); itemClaims.length = 0; }
+      if (netClaims.length) { msg.n = netClaims.slice(); netClaims.length = 0; }
       if (envDmg > 0) { msg.e = Math.round(envDmg); envDmg = 0; }
       net.send(msg);
-    } else if (state === 'dead' || state === 'lobby') { outShots.length = 0; remotes.drainHits(hitsOut); envDmg = 0; }
+    } else if (state === 'dead' || state === 'lobby') { outShots.length = 0; remotes.drainHits(hitsOut); envDmg = 0; itemClaims.length = 0; netClaims.length = 0; }
     if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
     for (let i = notices.length - 1; i >= 0; i--) { notices[i].life -= dt; notices[i].alpha = Math.min(1, notices[i].life); if (notices[i].life <= 0) notices.splice(i, 1); }
     for (let i = damageDirs.length - 1; i >= 0; i--) { damageDirs[i].alpha -= dt * 0.9; if (damageDirs[i].alpha <= 0) damageDirs.splice(i, 1); }
@@ -413,7 +474,7 @@ async function main() {
     S.weaponName = player.weaponName || ''; S.speed = player.speed || 0;
     const mine = players.get(me) || { kills: 0, deaths: 0 };
     S.score = mine.kills; S.kills = mine.kills; S.sector = 1; S.sectorName = 'ARENA ' + roomCode;
-    S.objective.text = matchState === 'playing' ? `DEATHMATCH · ${mine.kills}/${killLimit} KILLS · ${mmss(timeLeft)}` : 'MATCH OVER';
+    S.objective.text = matchState === 'playing' ? `${roomMode === 'bots' ? 'BOT BRAWL' : 'PVP'} · ${mine.kills}/${killLimit} KILLS · ${mmss(timeLeft)}` : 'MATCH OVER';
     S.objective.progress = clamp(mine.kills / killLimit, 0, 1);
     let lead = null; for (const [id, p] of players) if (!lead || p.kills > lead[1].kills) lead = [id, p];
     S.hint = `ROOM ${roomCode} · ${players.size} pilot${players.size === 1 ? '' : 's'}` + (lead && lead[1].kills > 0 ? ` · LEADER ${lead[0] === me ? 'YOU' : lead[1].name} (${lead[1].kills})` : players.size < 2 ? ' · waiting for opponents' : '');
@@ -437,6 +498,9 @@ async function main() {
       S.targets.push(t);
     }
     if (world && world.planet) blip(world.planet.position, 'planet');
+    const pk = ctx.pickups.list;
+    for (let i = 0; i < pk.length && S.radar.blips.length < 40; i++) if (!(pk[i].claimT > 0)) blip(pk[i].position, 'pickup');
+    if (state === 'play') powers.hud(S, project, W, H); else { S.powers = null; S.items = null; }
     if (player.lockTarget && player.lockTarget.position) { project(player.lockTarget.position, scr); lockObj.progress = player.lockProgress || 0; lockObj.x = scr.x; lockObj.y = scr.y; S.lock = lockObj; }
     if (S.hull / S.maxHull < 0.3 && state === 'play') S.warnings.push('HULL CRITICAL');
     if (net.status !== 'online') S.warnings.push('CONNECTION LOST');
@@ -446,7 +510,7 @@ async function main() {
     return S;
   }
 
-  window.__ar = { ctx, net, remotes, get state() { return state; }, get me() { return me; }, get room() { return roomCode; }, get fps() { return fps; }, get perf() { return perf.stats; }, players };
+  window.__ar = { ctx, net, remotes, powers, get mode() { return roomMode; }, get state() { return state; }, get me() { return me; }, get room() { return roomCode; }, get fps() { return fps; }, get perf() { return perf.stats; }, players };
 
   // ================= loop =================
   showLobby(true);

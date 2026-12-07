@@ -1338,8 +1338,42 @@ export function createHUD(canvas) {
     T(ST.label, 'TAP A CARD TO INSTALL', W / 2, Math.min(H - 12 * k, L.upCardY + ch + 18 * k), 0.5, ready ? 0.85 : 0.4);
   }
 
+  // active power-ups (S.powers: [{ name, color, frac, text }]) as pills under the top-right buttons
+  const pwStyles = new Map();
+  function pwStyle(color) {
+    let s = pwStyles.get(color);
+    if (!s) { s = sty(8.5, 900, color, 1.3, true, true); pwStyles.set(color, s); }
+    return s;
+  }
+  function drawPowers(S) {
+    const ps = S.powers, n = ps ? Math.min(ps.length, 4) : 0;
+    if (!n) return;
+    const w = 128 * k, h = 20 * k, x0 = W - 10 * k - w;
+    let y = L.tbY + L.tb + 8 * k;
+    for (let i = 0; i < n; i++) {
+      const p = ps[i], c = css(p.color, CYAN);
+      x.globalAlpha = 0.72; fill('rgba(4,10,22,0.78)'); x.fillRect(x0, y, w, h);
+      x.globalAlpha = 0.35; fill(c); x.fillRect(x0, y, w * clamp(p.frac, 0, 1), h);
+      x.globalAlpha = 1; fill(c); x.fillRect(x0, y, 3 * k, h);
+      Tfit(pwStyle(c), p.name, x0 + 9 * k, y + h / 2, 0, 1, w - 52 * k);
+      T(ST.notice, p.text, x0 + w - 6 * k, y + h / 2, 1, 1);
+      y += h + 4 * k;
+    }
+  }
+  // power-ups in view (S.items: [{ x, y, color, label, dist }]): a diamond and its name
+  function drawItems(S) {
+    const it = S.items, n = it ? it.length : 0;
+    for (let i = 0; i < n; i++) {
+      const o = it[i], c = css(o.color, GOLD), r = (o.dist < 300 ? 9 : 7) * k;
+      x.globalAlpha = 0.9; lw(1.8 * k); strk(c);
+      x.beginPath(); x.moveTo(o.x, o.y - r); x.lineTo(o.x + r, o.y); x.lineTo(o.x, o.y + r); x.lineTo(o.x - r, o.y); x.closePath(); x.stroke();
+      if (o.dist < 900) T(pwStyle(c), o.label, o.x, o.y - r - 8 * k, 0.5, clamp(1.4 - o.dist / 900, 0.35, 1));
+    }
+  }
+
   function drawPlay(S, t) {
     drawVignette(S, t);
+    drawItems(S);
     drawTargets(S);
     drawLock(S, t);
     drawReticle(S);
@@ -1352,6 +1386,7 @@ export function createHUD(canvas) {
     topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');
     topBtn('pause', L.pauseX, 'pause');
     drawTopBar(S, t);
+    drawPowers(S);
     drawWarnings(S, t);
     drawBanner(S);
   }

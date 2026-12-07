@@ -10,6 +10,8 @@ The same Worker also serves the game's web build from [`../assets`](../assets), 
 | `https://game1.abhiramg.in/health` | Server stats |
 | `https://game1.abhiramg.in/` | The game in a browser: launcher → **ARENA** |
 
+Rooms are **PvP** (players only) or **VS BOTS** (AI pilots run by the server keep at least 5 pilots in the room and leave as players join). The server also places the power-ups and judges who picked each one up. Bots only run while a player is in their room.
+
 ## Deploy: import from GitHub (recommended, no CLI)
 
 1. In the Cloudflare dashboard, go to **Workers & Pages** → **Create** → **Workers** → **Import a repository**.

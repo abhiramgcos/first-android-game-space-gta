@@ -4,7 +4,7 @@
 //   anything else -> the game's web build (static assets from ../assets), so you can also play in a browser
 import { Game, PROTOCOL } from '../../server/lib/game.js';
 
-const VERSION = '1.0.0-worker';
+const VERSION = '1.1.0-worker';
 
 export default {
   async fetch(request, env) {
