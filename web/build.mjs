@@ -31,7 +31,7 @@ if (built.length) {
   await esbuild.build({
     entryPoints, bundle: true, minify: true, format: 'esm', splitting: true,
     target: ['chrome110'], outdir, chunkNames: 'chunks/[name]-[hash]',
-    legalComments: 'none', logLevel: 'warning'
+    legalComments: 'eof', logLevel: 'warning'
   });
 }
 
@@ -39,6 +39,7 @@ for (const p of built) {
   fs.copyFileSync(path.join(here, p.template), path.join(assets, p.name + '.html'));
 }
 fs.copyFileSync(path.join(here, 'pages/index.html'), path.join(assets, 'index.html'));
+fs.copyFileSync(path.join(here, 'pages/install-banner.js'), path.join(assets, 'install-banner.js'));   // 'get the Android app' prompt (browser on phones only)
 
 const kb = f => (fs.statSync(f).size / 1024).toFixed(0) + ' KB';
 const list = (dir, rel = '') => fs.readdirSync(dir, { withFileTypes: true }).flatMap(d =>

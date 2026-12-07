@@ -15,7 +15,7 @@ Rooms are **PvP** (players only) or **VS BOTS** (AI pilots run by the server kee
 ## Deploy: import from GitHub (recommended, no CLI)
 
 1. In the Cloudflare dashboard, go to **Workers & Pages** → **Create** → **Workers** → **Import a repository**.
-2. Connect GitHub and allow access to `abhiramgcos/first-android-game-space-gta` (it's private, so grant that repo).
+2. Connect GitHub and allow access to your copy of this repo (fork it first if it isn't yours).
 3. Pick the repo. Under **Build settings**:
    - **Root directory:** `worker`
    - **Build command:** *(leave empty)*
