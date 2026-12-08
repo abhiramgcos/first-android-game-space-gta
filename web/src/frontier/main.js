@@ -1,6 +1,10 @@
 // Orbit Dash: FRONTIER — integration layer.
-// Renderer + bloom, fixed 60 Hz simulation, state machine (menu → space ⇄ planet → hyperspace → upgrade → next sector),
-// world transitions, event wiring, HUD state. Modules and their contracts: docs/ARCHITECTURE.md.
+// Renderer + bloom, fixed 60 Hz simulation, state machine, world transitions, event wiring, HUD state.
+// Two modes share everything here:
+//   ENDLESS   menu → space ⇄ planet → hyperspace → upgrade → next sector (game/director.js), game over on death
+//   CAMPAIGN  the story (game/campaign.js): 24 planets + 6 belts (game/galaxy.js), warp travel from the galaxy map,
+//             derelicts, monsters, 200 upgrades fitted in the hangar (ui/panels.js), respawn on death. docs/STORY.md
+// Modules and their contracts: docs/ARCHITECTURE.md.
 import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
@@ -23,6 +27,13 @@ import { createHUD } from './ui/hud.js';
 import { createInput } from './ui/input.js';
 import { createCameraRig } from './camera.js';
 import { createCockpit } from '../voyage/cockpit.js';
+import { createGear } from './entities/gear.js';
+import { createDerelicts } from './entities/derelicts.js';
+import { createInventory } from './game/inventory.js';
+import { createCampaign } from './game/campaign.js';
+import { LOC, SYS } from './game/galaxy.js';
+import { ITEM } from './game/items.js';
+import { createPanels } from './ui/panels.js';
 
 setOrientation('landscape');
 const params = new URLSearchParams(location.search);
@@ -84,7 +95,12 @@ async function main() {
   ctx.player = createPlayer(ctx);
   ctx.director = createDirector(ctx);
   ctx.powers = createPowers(ctx);
+  ctx.derelicts = createDerelicts(ctx);
+  ctx.gear = null; ctx.campaign = null;          // campaign only
   const { player, director, audio, fx } = ctx;
+  const inv = createInventory(store);
+  let mode = 'endless', campaign = null, gearRt = null, hasSave = inv.exists();
+  const dir = () => (mode === 'campaign' && campaign ? campaign : director);
 
   const cockpit = createCockpit();
   const rig = createCameraRig(ctx, cockpit);
@@ -105,11 +121,12 @@ async function main() {
   resize();
 
   // ================= game state =================
-  let state = 'menu';          // menu | play | transition | dying | upgrade | paused | over
-  let pausedFrom = 'play', stateT = 0;
+  let state = 'menu';          // menu | play | transition | dying | upgrade | paused | over | panel (campaign screens)
+  let pausedFrom = 'play', stateT = 0, panelFrom = 'play', lostCredits = 0;
   let best = +store.get(BEST_KEY, 0) || 0, newBest = false;
   let spaceWorld = null, surfaceWorld = null, plan = null, sector = 0, runSeed = 0, runStarted = false;
-  let trans = null;            // { kind: 'down'|'up'|'jump', t, dur, swapped }
+  let trans = null;            // { kind: 'down'|'up'|'jump'|'warp', t, dur, swapped, target, text }
+  let panels = null;           // ui/panels.js (created after the input wiring below)
   let offers = null;
   let banner = null;
   const notices = [], damageDirs = [];
@@ -124,7 +141,10 @@ async function main() {
     if (spaceWorld) { detach(spaceWorld); spaceWorld.dispose(); spaceWorld = null; }
     ctx.world = null;
   }
-  function clearEntities() { ctx.enemies.clear(); ctx.weapons.clear(); ctx.pickups.clear(); ctx.powers.clear(); fx.clear(); }
+  function clearEntities() {
+    ctx.enemies.clear(); ctx.weapons.clear(); ctx.pickups.clear(); ctx.powers.clear(); ctx.derelicts.clear(); fx.clear();
+    if (ctx.gear) ctx.gear.clear();
+  }
   function buildSector(i) {
     disposeWorlds();
     sector = i;
@@ -135,6 +155,7 @@ async function main() {
     ctx.phase = 'space';
   }
   function envName() {
+    if (plan && plan.env && plan.env.name) return plan.env.name;          // campaign planets carry their own title
     const id = ctx.phase === 'surface' && surfaceWorld ? surfaceWorld.envId : plan && plan.envId;
     return id && ENVIRONMENTS[id] ? ENVIRONMENTS[id].name : '';
   }
@@ -150,8 +171,17 @@ async function main() {
     state = 'menu'; stateT = 0; runStarted = false;
     audio.ambience(null);
   }
+  function leaveCampaign() {
+    if (mode !== 'campaign') return;
+    if (campaign) { campaign.active = false; inv.save(); }
+    mode = 'endless'; ctx.campaign = null; ctx.gear = null;
+    player.gearName = ''; player.setGear(null);
+    hud.setCampaign(false);
+    if (panels) { panels.closeAll(); panels.clearComms(); }
+  }
   function startRun() {
     audio.init();
+    if (mode === 'campaign') { leaveCampaign(); runStarted = true; }
     if (runStarted || !spaceWorld) { newRunSeed(); clearEntities(); buildSector(0); }
     runStarted = true;
     ctx.stats.score = 0; ctx.stats.credits = 0; ctx.stats.kills = 0; newBest = false;
@@ -171,13 +201,84 @@ async function main() {
   }
   function saveSettings() { store.set(SETTINGS_KEY, JSON.stringify(settings)); }
 
+  // ---------- campaign ----------
+  function enterCampaign(isNew) {
+    audio.init();
+    if (!campaign) { gearRt = createGear(ctx); campaign = createCampaign(ctx, inv); }
+    mode = 'campaign'; ctx.gear = gearRt; ctx.campaign = campaign; campaign.active = true;
+    hud.setCampaign(true);
+    if (isNew) inv.reset(); else inv.load();
+    hasSave = true;
+    const id = isNew ? campaign.startNew() : campaign.resume();
+    ctx.stats.score = 0; ctx.stats.credits = 0; ctx.stats.kills = 0; newBest = false;
+    player.reset();
+    campaign.applyGear();
+    notices.length = 0; damageDirs.length = 0; trans = null; offers = null;
+    panels.clearComms();
+    buildLocation(id);
+    state = 'play'; stateT = 0; runStarted = true;
+    input.reset(); input.calibrateTilt(); rig.snap();
+    campaign.begin();
+  }
+  function buildLocation(id) {
+    clearEntities();
+    disposeWorlds();
+    campaign.arrive(id);
+    plan = campaign.planLocation(id);
+    sector = plan.index;
+    ctx.difficulty = plan.difficulty;
+    spaceWorld = createSpaceWorld(ctx, plan);
+    attach(spaceWorld);
+    ctx.phase = 'space';
+    player.setMode('space');
+    player.placeAt(spaceWorld.spawn.position, spaceWorld.spawn.forward);
+    campaign.enterPhase('space', spaceWorld);
+    audio.ambience(null);
+    rig.snap();
+    const L = LOC[id];
+    showBanner(L.name, SYS[L.sys].name + (L.kind === 'belt' ? '  ·  ASTEROID BELT' : '  ·  ' + L.title.toUpperCase()));
+  }
+  function travelTo(id) {
+    if (mode !== 'campaign' || !campaign) return;
+    const r = campaign.canTravel(id);
+    if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
+    audio.init();
+    if (state === 'paused' || state === 'panel') state = 'play';
+    trans = null;
+    beginTransition('warp', id);
+  }
+  function respawn() {
+    if (mode !== 'campaign' || !campaign || (state !== 'over' && state !== 'dying')) return;
+    audio.init();
+    player.reset();
+    campaign.applyGear();
+    notices.length = 0; damageDirs.length = 0;
+    buildLocation(campaign.location);
+    state = 'play'; stateT = 0; trans = null;
+    input.reset(); rig.snap();
+  }
+  // full-screen campaign panels pause the game
+  function onPanelOpen() {
+    if (state === 'play' || state === 'paused' || state === 'transition') {
+      panelFrom = state; state = 'panel';
+      audio.engine(false, 0, false);
+    }
+  }
+  function onPanelClose() {
+    if (state !== 'panel') return;
+    state = panelFrom;
+    input.reset(); input.calibrateTilt();
+  }
+
   // ---------- transitions ----------
-  function beginTransition(kind) {
+  function beginTransition(kind, target) {
     if (trans) return;
-    trans = { kind, t: 0, dur: kind === 'jump' ? 2.4 : 1.8, swapped: false };
+    const hyper = kind === 'jump' || kind === 'warp';
+    trans = { kind, t: 0, dur: hyper ? 2.4 : 1.8, swapped: false, target: target || null,
+      text: kind === 'warp' ? (LOC[target] && campaign && LOC[target].sys !== LOC[campaign.location].sys ? 'HYPERSPACE JUMP' : 'WARP DRIVE') : '' };
     state = 'transition';
-    audio.play(kind === 'jump' ? 'warp' : 'reentry');
-    if (kind !== 'jump') fx.shake(0.5);
+    audio.play(hyper ? 'warp' : 'reentry');
+    if (!hyper) fx.shake(0.5);
   }
   function swapForTransition() {
     if (trans.kind === 'down') {
@@ -187,9 +288,10 @@ async function main() {
       attach(surfaceWorld);
       ctx.phase = 'surface';
       ctx.difficulty = (plan.difficulty != null ? plan.difficulty : sector * 0.6) + 0.2;
+      if (mode === 'campaign') ctx.derelicts.clear();
       player.setMode('hover');
       player.placeAt(surfaceWorld.spawn.position, surfaceWorld.spawn.forward);
-      director.enterPhase('surface', surfaceWorld);
+      dir().enterPhase('surface', surfaceWorld);
       audio.ambience(surfaceWorld.envId);
       rig.snap();
     } else if (trans.kind === 'up') {
@@ -198,10 +300,10 @@ async function main() {
       attach(spaceWorld);
       ctx.phase = 'space';
       ctx.difficulty = plan.difficulty != null ? plan.difficulty : sector * 0.6;
-      const pl = spaceWorld.planet, dir = new THREE.Vector3().subVectors(spaceWorld.spawn.position, pl.position).normalize();
+      const pl = spaceWorld.planet, away = new THREE.Vector3().subVectors(spaceWorld.spawn.position, pl.position).normalize();
       player.setMode('space');
-      player.placeAt(dir.clone().multiplyScalar(pl.radius * 1.25).add(pl.position), dir);
-      director.enterPhase('space', spaceWorld);
+      player.placeAt(away.clone().multiplyScalar(pl.radius * 1.25).add(pl.position), away);
+      dir().enterPhase('space', spaceWorld);
       audio.ambience(null);
       rig.snap();
     }
@@ -209,6 +311,12 @@ async function main() {
   function updateTransition(dt) {
     trans.t += dt;
     const k = trans.t / trans.dur;
+    if (trans.kind === 'warp') {                      // campaign travel: spool up, rebuild the world behind the flash, arrive
+      fx.hyperspace(clamp(k < 0.5 ? k / 0.4 : 1 - (k - 0.5) / 0.5, 0, 1));
+      if (!trans.swapped && k >= 0.5) { trans.swapped = true; buildLocation(trans.target); }
+      if (k >= 1) { fx.hyperspace(0); trans = null; if (state === 'transition') state = 'play'; }
+      return;
+    }
     if (trans.kind === 'jump') fx.hyperspace(clamp(k * 1.25, 0, 1));
     else fx.reentry(k < 0.55 ? k / 0.55 : Math.max(0, 1 - (k - 0.55) / 0.45));
     if (!trans.swapped && k >= 0.55 && trans.kind !== 'jump') { trans.swapped = true; swapForTransition(); }
@@ -265,6 +373,7 @@ async function main() {
     if (state !== 'play') return;
     state = 'dying'; stateT = 0;
     audio.engine(false, 0, false);
+    if (mode === 'campaign' && campaign) { lostCredits = campaign.onDeath(); return; }
     const s = Math.round(ctx.stats.score);
     if (s > best) { best = s; newBest = true; store.set(BEST_KEY, best); }
   });
@@ -279,8 +388,17 @@ async function main() {
   // ---------- buttons / taps ----------
   function onTap(id) {
     switch (id) {
-      case 'start': case 'retry': audio.play('click'); startRun(); break;
-      case 'home': audio.play('click'); goHome(); break;
+      case 'start': audio.play('click'); startRun(); break;
+      case 'retry': audio.play('click'); if (mode === 'campaign') respawn(); else startRun(); break;
+      case 'respawn': audio.play('click'); respawn(); break;
+      case 'campaign': audio.play('click'); enterCampaign(!inv.exists()); break;
+      case 'newCampaign':
+        audio.play('click');
+        panels.confirm('Start a new campaign? Your story progress, gear and credits will be erased.', () => enterCampaign(true), { yes: 'START OVER' });
+        break;
+      case 'map': if (mode === 'campaign' && (state === 'play' || state === 'paused')) { audio.play('click'); panels.openMap(); } break;
+      case 'hangar': if (mode === 'campaign' && (state === 'play' || state === 'paused')) { audio.play('click'); panels.openHangar(); } break;
+      case 'home': audio.play('click'); if (mode === 'campaign') inv.save(); goHome(); break;
       case 'resume': state = pausedFrom; audio.init(); input.calibrateTilt(); break;
       case 'mute': audio.toggleMute(); break;
       case 'toggleTilt': settings.tilt = !settings.tilt; saveSettings(); input.calibrateTilt(); break;
@@ -304,6 +422,14 @@ async function main() {
   const unlockAudio = () => { if (state !== 'paused') audio.init(); };
   hudCanvas.addEventListener('pointerdown', unlockAudio, { capture: true });
   window.addEventListener('keydown', unlockAudio, { capture: true });
+  window.addEventListener('pagehide', () => { if (mode === 'campaign') inv.save(); });
+
+  // campaign screens (DOM overlay): galaxy map, hangar, comms, briefings, loot toasts
+  panels = createPanels(ctx, {
+    inv, campaign: () => (mode === 'campaign' ? campaign : null),
+    onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo,
+    isPlaying: () => state === 'play' || state === 'transition'
+  });
 
   // ================= simulation step =================
   function simStep(dt) {
@@ -319,11 +445,14 @@ async function main() {
       ctx.weapons.update(dt, ctx);
       ctx.pickups.update(dt, ctx);
       ctx.powers.update(dt);
+      ctx.derelicts.update(dt);
+      if (ctx.gear) ctx.gear.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
-      director.update(dt, ctx);
+      dir().update(dt, ctx);
       audio.engine(true, player.throttle01 != null ? player.throttle01 : 0.5, !!player.boosting);
     } else if (state === 'dying') {
       ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx); ctx.powers.update(dt);
+      ctx.derelicts.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
       if (stateT > 1.8) { state = 'over'; stateT = 0; }
     } else if (state === 'transition') {
@@ -332,7 +461,8 @@ async function main() {
     } else if (state === 'menu' || state === 'upgrade' || state === 'over') {
       if (ctx.world) ctx.world.update(dt, ctx);
     }
-    if (state !== 'paused') fx.update(dt, ctx);
+    if (state !== 'paused' && state !== 'panel') fx.update(dt, ctx);
+    panels.update(dt);
 
     // HUD timers
     if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
@@ -353,7 +483,8 @@ async function main() {
   };
   const targetPool = [], blipPool = [], noticeOut = [];
   const lockObj = { progress: 0, x: 0, y: 0 }, transObj = { alpha: 0, text: '' }, bannerObj = { text: '', sub: '', alpha: 0 };
-  const upgradeObj = { offers: null }, overObj = { score: 0, best: 0, newBest: false, sector: 1, kills: 0 };
+  const upgradeObj = { offers: null }, overObj = { score: 0, best: 0, newBest: false, sector: 1, kills: 0, campaign: '' };
+  const bossObj = { name: '', frac: 1 };
   const _p = new THREE.Vector3(), _f = new THREE.Vector3(), _rel = new THREE.Vector3(), _qi = new THREE.Quaternion();
   const scr = { x: 0, y: 0, behind: false };
   function project(v, out) {
@@ -381,15 +512,21 @@ async function main() {
     S.energy = player.energy || 0; S.missiles = player.missiles || 0; S.maxMissiles = player.maxMissiles || 0;
     S.weaponName = player.weaponName || ''; S.speed = player.speed || 0;
     S.altitude = ctx.phase === 'surface' && ctx.world ? Math.round(player.position.y) : null;
-    S.score = Math.round(ctx.stats.score); S.best = best; S.credits = ctx.stats.credits; S.kills = ctx.stats.kills;
+    const camp = mode === 'campaign' && campaign ? campaign : null;
+    S.score = Math.round(ctx.stats.score); S.best = best; S.credits = camp ? Math.round(inv.state.credits) : ctx.stats.credits; S.kills = ctx.stats.kills;
     S.sector = sector + 1; S.sectorName = plan ? plan.name : ''; S.envName = envName();
-    const ob = director.objective || null;
+    S.sectorLine = camp ? camp.sectorLine + (ctx.phase === 'surface' ? '  ·  SURFACE' : '') : '';
+    const ob = dir().objective || null;
     S.objective.text = ob ? ob.text : ''; S.objective.progress = ob ? ob.progress || 0 : 0;
-    S.hint = director.hint || '';
+    S.hint = dir().hint || '';
     S.muted = audio.muted;
     S.joystick = input.joystick || null;
     S.showControls.brake = ctx.phase === 'space'; S.showControls.jump = ctx.phase === 'surface';
-    if (state === 'play' || state === 'dying') ctx.powers.hud(S, project, W, H); else { S.powers = null; S.items = null; }
+    if (state === 'play' || state === 'dying') { ctx.powers.hud(S, project, W, H); if (camp) ctx.derelicts.hud(S, project, W, H); else S.markers = null; }
+    else { S.powers = null; S.items = null; S.markers = null; }
+    const bs = camp && camp.boss && camp.boss.enemy && camp.boss.enemy.alive ? camp.boss.enemy : null;
+    if (bs) { bossObj.name = bs.bossName || 'BOSS'; bossObj.frac = bs.maxHp > 0 ? bs.hp / bs.maxHp : 0; S.boss = bossObj; } else S.boss = null;
+    S.campaignLabel = hasSave ? 'CONTINUE' : 'CAMPAIGN'; S.hasSave = hasSave;
 
     // targets, radar, aim, lock
     S.targets.length = 0; S.radar.blips.length = 0; S.lock = null;
@@ -397,7 +534,7 @@ async function main() {
       player.forward(_f);
       project(_rel.copy(player.position).addScaledVector(_f, 300), scr);
       S.aim.x = scr.x; S.aim.y = scr.y;
-      const range = ctx.phase === 'surface' ? 700 : 1300;
+      const range = (ctx.phase === 'surface' ? 700 : 1300) * (ctx.gear && ctx.gear.K && ctx.gear.K.radar ? 1 + ctx.gear.K.radar : 1);
       S.radar.range = range;
       if (ctx.phase === 'surface') { const yaw = Math.atan2(-_f.x, -_f.z); _qi.setFromAxisAngle(_rel.set(0, 1, 0), -yaw); }
       else _qi.copy(player.quaternion).invert();
@@ -420,8 +557,10 @@ async function main() {
       }
       const pk = ctx.pickups.list || [];
       for (let i = 0; i < pk.length && S.radar.blips.length < 40; i++) addBlip(pk[i].position, pk[i].kind === 'core' ? 'objective' : 'pickup', range);
+      const dl = ctx.derelicts.list;
+      for (let i = 0; i < dl.length && S.radar.blips.length < 56; i++) if (!dl[i].done) addBlip(dl[i].position, dl[i].story ? 'story' : 'derelict', range);
       if (ctx.phase === 'space' && spaceWorld) {
-        addBlip(spaceWorld.planet.position, 'planet', range);
+        if (spaceWorld.planet) addBlip(spaceWorld.planet.position, 'planet', range);
         if (spaceWorld.jumpGatePosition) addBlip(spaceWorld.jumpGatePosition, 'gate', range);
       }
       if (player.lockTarget && player.lockTarget.position) {
@@ -443,13 +582,14 @@ async function main() {
     // transition overlay
     if (trans) {
       const k = trans.t / trans.dur;
-      transObj.alpha = trans.kind === 'jump' ? smoothstep(0.6, 1, k) : clamp(1 - Math.abs(k - 0.55) / 0.32, 0, 1);
-      transObj.text = trans.kind === 'down' ? 'ENTERING ATMOSPHERE' : trans.kind === 'up' ? 'RETURNING TO ORBIT' : 'HYPERSPACE JUMP';
+      transObj.alpha = trans.kind === 'jump' ? smoothstep(0.6, 1, k) : trans.kind === 'warp' ? clamp(1 - Math.abs(k - 0.5) / 0.3, 0, 1) : clamp(1 - Math.abs(k - 0.55) / 0.32, 0, 1);
+      transObj.text = trans.kind === 'down' ? 'ENTERING ATMOSPHERE' : trans.kind === 'up' ? 'RETURNING TO ORBIT' : trans.text || 'HYPERSPACE JUMP';
       S.transition = transObj;
     } else S.transition = null;
     if (state === 'upgrade') { upgradeObj.offers = offers; S.upgrade = upgradeObj; } else S.upgrade = null;
     if (state === 'over') {
       overObj.score = Math.round(ctx.stats.score); overObj.best = best; overObj.newBest = newBest; overObj.sector = sector + 1; overObj.kills = ctx.stats.kills;
+      overObj.campaign = camp ? 'Lost ' + lostCredits + ' credits  ·  respawn in orbit of ' + LOC[camp.location].name : '';
       S.over = overObj;
     } else S.over = null;
     return S;
@@ -468,7 +608,35 @@ async function main() {
     jump() { if (state === 'play' && ctx.phase === 'space') beginTransition('jump'); },
     openGate() { return spaceWorld && spaceWorld.activateJumpGate(); },
     power(id) { return ctx.powers.activate(id); },
-    killAll() { const l = ctx.enemies.list.slice(); for (const e of l) ctx.enemies.damage(e, 1e6, e.position, 'player'); }
+    killAll() { const l = ctx.enemies.list.slice(); for (const e of l) ctx.enemies.damage(e, 1e6, e.position, 'player'); },
+    // campaign test hooks
+    get mode() { return mode; }, get camp() { return campaign; }, inv, panels,
+    campaign(isNew) { enterCampaign(!!isNew); },
+    travel(id) { travelTo(id); },
+    warpNow(id) { if (campaign) { trans = null; buildLocation(id); state = 'play'; } },
+    give(id, n = 1) { for (let i = 0; i < n; i++) inv.add(id); if (campaign) campaign.applyGear(); return ITEM[id] ? ITEM[id].name : null; },
+    mat(id, n = 1) { inv.addMat(id, n); },
+    credits(n) { inv.state.credits += n; },
+    equip(id) { return campaign && campaign.equip(id); },
+    spawn(type, dist = 260, opts) {
+      const p = player.position.clone().add(player.forward(new THREE.Vector3()).multiplyScalar(dist));
+      return ctx.enemies.spawn(type, p, Object.assign({ aggro: true }, opts || {}));
+    },
+    derelictAhead(kind = 'shuttle', dist = 60) {
+      const p = player.position.clone().add(player.forward(new THREE.Vector3()).multiplyScalar(dist));
+      return ctx.derelicts.spawn(kind, p, {});
+    },
+    mission(i) { const s = inv.state; s.mission = i; s.step = 0; s.prog = 0; s.started = true; },
+    // freeze the simulation without any overlay (screenshots); entities can then be posed and refreshed with pose()
+    freeze(on = true) { if (on && state !== 'panel') { panelFrom = state; state = 'panel'; } else if (!on && state === 'panel') state = panelFrom; },
+    pose() { ctx.enemies.update(1e-6, ctx); ctx.derelicts.update(1e-6); player.update(1e-6, null, ctx); },
+    // advance the fixed-step simulation by `sec` seconds right now (tests in a throttled / background tab)
+    sim(sec, inp) {
+      const n = Math.round(sec / STEP);
+      if (inp) { const r = input.read; input.read = () => Object.assign(r(), inp); try { for (let i = 0; i < n; i++) simStep(STEP); } finally { input.read = r; } }
+      else for (let i = 0; i < n; i++) simStep(STEP);
+      return state;
+    }
   };
 
   // ================= loop =================

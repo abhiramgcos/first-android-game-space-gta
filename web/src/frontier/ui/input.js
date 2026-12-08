@@ -88,7 +88,7 @@ export function createInput(ctx, hud, canvas) {
   // "confirm" on keyboard / gamepad for the current screen
   function confirm() {
     const m = mode();
-    if (m === 'menu') pushTap('start');
+    if (m === 'menu') pushTap('campaign');
     else if (m === 'over') { if (ready(0.7)) pushTap('retry'); }
     else if (m === 'paused') pushTap('resume');
     else if (m === 'upgrade') { if (ready(0.55)) pickFocused(); }

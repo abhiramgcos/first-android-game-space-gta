@@ -399,6 +399,48 @@ stateDiagram-v2
 ```
 
 - **Entering the atmosphere:** the space world is detached and kept, then the surface world is created. The player switches to hover mode and is placed at `world.spawn`.
+- **Campaign mode** (§13) adds the states `panel` (a DOM screen is open, the game is paused) and the transition kind `warp` (travel between campaign locations: the world is rebuilt behind the flash). On death the campaign goes to `over` with a RESPAWN button instead of a game over.
 - **Back in orbit:** the space world is reattached, and the player is placed just outside the atmosphere, heading away from the planet.
 - **Next sector:** a new space world is created from `planSector(index + 1)`.
 - **Persistence:** best score and settings are saved in `localStorage` (`fr_best`, `fr_settings`).
+
+---
+
+## 13. Frontier story campaign
+
+The campaign reuses every Frontier module and adds a data layer, a different director and a few entities. Endless runs and the Arena don't create any of it: each hook checks `ctx.gear` / `ctx.campaign` first.
+
+```
+web/src/frontier/
+  game/galaxy.js       6 systems × (4 planets + 1 belt): environment + colour variant, danger ★1–6, Hollow presence, monsters, derelicts   [data]
+  game/items.js        200 upgrades in 20 categories (tiers Common → Mythic), materials, Workshop recipes, loot rolls, descriptions    [data]
+  game/story.js        6 chapters, 24 missions (steps + dialogue + rewards), bosses, world bosses, monster drop tables                 [data]
+  game/inventory.js    the save (localStorage fr_campaign_v1): location, mission progress, credits, owned + fitted gear, materials
+  game/campaign.js     the campaign director: plans, content per location and phase, missions, loot, salvage, bosses, travel rules
+  entities/gear.js     fitted gear at runtime: stats (player.setGear) + abilities (crit, burn, freeze, chain, pierce, splash, lifesteal,
+                       dodge, thorns, point defense, ram, auras, clusters, stuns, missile reload, phoenix, companion drones)
+  entities/derelicts.js abandoned ships: 4 hull kinds, beacons, salvage ring, solid hulls, HUD markers
+  ui/panels.js         DOM overlay: galaxy map, hangar (loadout / workshop / cargo / story log), comms, chapter briefings, loot toasts
+  world/environments.js  envVariant(): recoloured copies of the six presets (one look per planet)
+docs/STORY.md, GALAXY.md, UPGRADES.md   (the last two are generated: node web/tools/gen-docs.mjs)
+```
+
+**Monsters** live in `entities/enemies.js` like every other enemy (so targeting, radar, weapons and power-ups work on them unchanged):
+`drake` (attack runs + fire breath), `goldDrake` (Golden Drake / Aurelion boss: breath sweeps, homing solar orbs, calls drakes),
+`leviathan` (circles, lunges, homing acid; 14 trailing body segments, only the head can be hit; a sea serpent on ocean worlds),
+`swarmer` (packs that bite and dart away), `stalker` (ground predator: acid spit + ballistic pounce), `sentinel` (hovering crystal:
+prism bursts, blinks away when hurt). They share one creature material whose vertex `flap` weight animates wings and legs.
+All enemy pools trim their instance count to the live instances, so absent types cost no GPU work.
+
+**World plan extras** (`createSpaceWorld(ctx, plan)`): `env` (recoloured environment), `key` (texture cache key), `belt` (an asteroid-belt
+sector: a band of eight rock fields, a gas giant far outside the sector, no landing), `tint`, `backdrops` (the other planets of the
+system in the sky). Without them the layout is exactly the same as before, RNG call order included; the Arena server's copy relies on that.
+
+**Flow:** menu → `campaign` (continue / new) → `campaign.arrive(id)` + space world → `enterPhase('space')` spawns derelicts, Hollow patrols,
+monsters, mission content (story derelicts, outposts, bosses) → missions advance on events (`enemyKilled`, salvage, loot, travel, craft,
+equip). Travel: galaxy map → `warp` transition → new location. Systems unlock chapter by chapter; systems 4–6 also need the Hyper Booster
+(forged from the Golden Dragon Bone that Aurelion drops on L4332).
+
+**Test hooks** (`window.__fr`): `campaign(isNew)`, `travel(id)`, `warpNow(id)`, `give(id)`, `mat(id, n)`, `equip(id)`, `spawn(type)`,
+`derelictAhead(kind)`, `mission(i)`, `sim(seconds, input)` (advance the fixed-step simulation synchronously: handy in a throttled tab),
+`freeze()` / `pose()` (pause without an overlay, for screenshots).

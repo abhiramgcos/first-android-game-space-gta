@@ -205,7 +205,7 @@ const _col = [0, 0, 0], _tint = new THREE.Color();
 export function createSurfaceWorld(ctx, plan) {
   plan = plan || {};
   const t0 = nowMs();
-  const env = ENVIRONMENTS[plan.envId] || ENVIRONMENTS.desert;
+  const env = plan.env || ENVIRONMENTS[plan.envId] || ENVIRONMENTS.desert;   // campaign planets pass a recoloured variant
   const seed = (((plan.seed | 0) >>> 0) ^ hashString('surface:' + env.id)) >>> 0;
   const R = mulberry32(seed);
   const isPhone = !!(ctx && ctx.isPhone);
