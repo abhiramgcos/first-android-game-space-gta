@@ -32,11 +32,11 @@ import { createDerelicts } from './entities/derelicts.js';
 import { createInventory } from './game/inventory.js';
 import { createCampaign } from './game/campaign.js';
 import { LOC, SYS } from './game/galaxy.js';
-import { ITEM } from './game/items.js';
+import { ITEM, TIERS, CAT } from './game/items.js';
 import { createPanels } from './ui/panels.js';
 import { createAstronaut, O2_MAX } from './entities/astronaut.js';
 import { createInterior } from './world/interior.js';
-import { STATIONS } from './game/trade.js';
+import { STATIONS, PRICE_MOD } from './game/trade.js';
 import { createOpenReach } from './game/openreach.js';
 import { createTugMesh } from './entities/smallfavor.js';
 
@@ -219,12 +219,18 @@ async function main() {
     if (isNew) { settings.cameraMode = 'cockpit'; saveSettings(); }                // pilot's-eye view by default
     if (isNew) inv.reset(); else inv.load();
     hasSave = true;
-    if (!openReach) openReach = createOpenReach(ctx, inv, {
-      travel: (id, direct) => travelTo(id, direct),
-      location: () => campaign.location,
-      parkedOnSurface: () => state === 'play' && ctx.phase === 'surface' && !!player.parked,
-      repairFree: () => { player.hull = player.maxHull; player.shield = player.maxShield; }
-    });
+    if (!openReach) {
+      openReach = createOpenReach(ctx, inv, {
+        travel: (id, direct) => travelTo(id, direct),
+        location: () => campaign.location,
+        parkedOnSurface: () => state === 'play' && ctx.phase === 'surface' && !!player.parked,
+        repairFree: () => { player.hull = player.maxHull; player.shield = player.maxShield; },
+        choice: (o, cb) => panels.choice(o, cb),
+        openInterior: o => openLandmarkInterior(o),
+        giveItem: id => { inv.add(id); campaign.applyGear(); const it = ITEM[id]; if (it) ctx.events.emit('loot', { kind: 'item', id, name: it.name, tier: TIERS[it.tier].name, color: TIERS[it.tier].color, cat: CAT[it.cat].name, isNew: true }); }
+      });
+      PRICE_MOD.fn = sid => (openReach && mode === 'campaign' ? openReach.priceMod(sid) : 1);
+    }
     ctx.openReach = openReach;
     const id = isNew ? campaign.startNew() : campaign.resume();
     inv.state.sessions = (inv.state.sessions | 0) + 1; inv.save();          // Open Reach: callbacks wait for a later session
@@ -242,6 +248,7 @@ async function main() {
     // whatever you were doing (walking, docked, docking) ends with the jump
     if (ctx.astronaut.active) ctx.astronaut.leave();
     if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
+    surfaceInterior = null;
     board = null; footEnv = null; dock = null; docked = null; ctx.forceCockpit = false; player.parked = false;
     if (openReach) openReach.onLeave();
     clearEntities();
@@ -269,6 +276,14 @@ async function main() {
     // Open Reach: a job's route can be interrupted on the way (a stand-in for transfer cruise)
     const via = !direct && openReach ? openReach.routeVia(campaign.location, id) : null;
     if (via) id = via;
+    if (openReach) {
+      const fee = openReach.jumpFee(campaign.location, id);
+      if (openReach.express(campaign.location, id)) notice('Express route: no jump fuel needed', '#6dff9a');
+      else if (fee > 0) {
+        if (inv.state.credits >= fee) { inv.state.credits -= fee; notice('Jump fuel: ' + fee + ' credits', '#ffd24a'); }
+        else notice('Jump fuel on the Guild\'s tab (you are short of credits)', '#ff9a3c');
+      }
+    }
     audio.init();
     if (state === 'panel' && panelFrom === 'foot') state = 'foot';
     if (state === 'foot') leaveFoot(true);
@@ -348,6 +363,7 @@ async function main() {
       docked = { stationId: campaign.stationHere() };
       showBanner('DOCKED', STATIONS[docked.stationId].name);
       if (assist) { scene.remove(assistTug); openReach.afterAssist(); }
+      if (openReach) openReach.onDocked(campaign.location);
       panels.openStation(docked.stationId);
     }, assist ? 5.5 : 0);
   }
@@ -370,9 +386,9 @@ async function main() {
     board = d;
     const size = d.story ? 3 : d.kind === 'freighter' ? 3 : 2;
     interior = createInterior(ctx, {
-      seed: (Math.random() * 1e9) >>> 0, size, story: d.story ? { name: d.name } : null,
+      seed: (Math.random() * 1e9) >>> 0, size, story: d.or ? { name: d.or.clue, verb: d.or.verb } : d.story ? { name: d.name } : null,
       onLoot: it => campaign.searchLoot(it.size, it.label === 'SUPPLY CRATE' ? 'Crate' : 'Locker'),
-      onStory: () => { campaign.onStoryTaken(d); },
+      onStory: () => { if (!(d.or && openReach && openReach.onClue(d))) campaign.onStoryTaken(d); },
       onExit: () => leaveFoot(false)
     });
     detach(spaceWorld);
@@ -383,6 +399,32 @@ async function main() {
     input.reset(); rig.snap();
     showBanner(d.name, 'Suit sealed · oxygen ' + O2_MAX + ' s · find the lockers');
     audio.engine(false, 0, false);
+  }
+  function openLandmarkInterior(o) {
+    const a = ctx.astronaut;
+    if (!a.active || interior) return;
+    const back = a.position.clone(), yaw = a.yaw;
+    a.leave();
+    interior = createInterior(ctx, {
+      seed: (Math.random() * 1e9) >>> 0, size: o.size || 2, story: { name: o.name || 'RECORDER', verb: o.verb || 'TAKE' },
+      onLoot: it => campaign.searchLoot(it.size, it.label === 'SUPPLY CRATE' ? 'Crate' : 'Locker'),
+      onStory: () => { if (o.onClue) o.onClue(); },
+      onExit: () => {
+        scene.remove(interior.group); interior.dispose(); interior = null; surfaceInterior = null;
+        attach(surfaceWorld);
+        a.leave();
+        exitShip(back, yaw);
+        showBanner('OUTSIDE', 'Back on the surface');
+      }
+    });
+    surfaceInterior = true;
+    detach(surfaceWorld);
+    scene.add(interior.group);
+    a.o2 = Math.max(a.o2, O2_MAX * 0.6);
+    a.enter(interior, interior.spawn.position, interior.spawn.yaw);
+    footEnv = interior; state = 'foot';
+    input.reset(); rig.snap();
+    showBanner(o.name ? 'INSIDE' : 'INSIDE', 'Find the ' + (o.name || 'objective').toLowerCase());
   }
   function landShip() {
     const g = groundUnder(player.position.x, player.position.z);
@@ -396,11 +438,12 @@ async function main() {
     if (w && w.hazardLevel != null && g < w.hazardLevel) g = w.hazardLevel;
     return g;
   }
-  function exitShip() {
-    // step out next to the ship onto the surface
+  let footBase = null, footRefreshT = 0, surfaceInterior = null;
+  function exitShip(at, yaw) {
+    // step out next to the ship onto the surface (or back out of a landmark's interior at `at`)
     const w = surfaceWorld;
     player.right(_dv); _dv.y = 0; _dv.normalize();
-    const p = player.position.clone().addScaledVector(_dv, 5.5);
+    const p = at ? at.clone() : player.position.clone().addScaledVector(_dv, 5.5);
     p.y = groundUnder(p.x, p.z);
     const shipIt = { position: player.position, radius: 2.8, label: 'YOUR SHIP', verb: 'BOARD SHIP', done: false, ship: true, use() { leaveFoot(false); } };
     const list = [shipIt];
@@ -410,11 +453,14 @@ async function main() {
         verb: d.story ? 'TAKE' : 'SEARCH', done: false, d,
         use() {
           it.done = true;
-          if (d.story) { campaign.onStoryTaken(d); campaign.searchLoot(1.5, 'Wreck'); }
+          if (d.or && openReach && openReach.onClue(d)) campaign.searchLoot(1.2, 'Wreck');
+          else if (d.story) { campaign.onStoryTaken(d); campaign.searchLoot(1.5, 'Wreck'); }
           else { campaign.searchLoot(d.kind === 'cache' ? (d.vault ? 2.2 : 1.1) : d.kind === 'freighter' ? 1.8 : 1.3, d.kind === 'cache' ? 'Cache' : 'Wreck'); campaign.onExplored(d); }
         } };
       list.push(it);
     }
+    footBase = list.slice();
+    if (openReach) for (const it of openReach.footItems()) list.push(it);
     const breathable = w && (w.envId === 'jungle' || w.envId === 'ocean');
     footEnv = {
       kind: 'surface', gravity: w ? w.gravity || 9 : 9, interactables: list, o2Drain: breathable ? 0.25 : 0.7, speedK: 1, jumpK: 1,
@@ -429,8 +475,8 @@ async function main() {
       },
       hazardAt(pos) { const hz = w && w.hazardAt ? w.hazardAt(pos) : null; return hz ? hz.damagePerSec || 0 : 0; }
     };
-    ctx.astronaut.o2 = O2_MAX;
-    ctx.astronaut.enter(footEnv, p, Math.atan2(-_dv.x, -_dv.z) + Math.PI / 2);
+    if (!at) ctx.astronaut.o2 = O2_MAX;
+    ctx.astronaut.enter(footEnv, p, yaw != null ? yaw : Math.atan2(-_dv.x, -_dv.z) + Math.PI / 2);
     state = 'foot'; input.reset(); rig.snap();
     audio.engine(false, 0, false);
   }
@@ -440,13 +486,17 @@ async function main() {
     const a = ctx.astronaut;
     if (!a.active) return;
     a.leave();
-    if (interior) {
+    if (interior && surfaceInterior) {               // suit failure inside a landmark: out onto the surface, then aboard
+      scene.remove(interior.group); interior.dispose(); interior = null; surfaceInterior = null;
+      attach(surfaceWorld);
+    } else if (interior) {
       scene.remove(interior.group); interior.dispose(); interior = null;
       attach(spaceWorld);
       if (board) { if (!board.story) campaign.onExplored(board); board = null; }
       ctx.forceCockpit = true;
       if (!silent) showBanner('BACK ABOARD', 'Hold THRUST to fly off');
     } else if (!silent) showBanner('BACK ABOARD', 'Hold THRUST to take off');
+    if (openReach && !interior) openReach.onBoardShip();
     footEnv = null; state = 'play'; input.reset(); rig.snap();
   }
   // the USE button's meaning, re-evaluated every step
@@ -511,6 +561,7 @@ async function main() {
       player.setMode('hover');
       player.placeAt(surfaceWorld.spawn.position, surfaceWorld.spawn.forward);
       dir().enterPhase('surface', surfaceWorld);
+      if (openReach && mode === 'campaign') openReach.onPhase('surface', surfaceWorld);
       audio.ambience(surfaceWorld.envId);
       rig.snap();
     } else if (trans.kind === 'up') {
@@ -523,6 +574,7 @@ async function main() {
       player.setMode('space');
       player.placeAt(away.clone().multiplyScalar(pl.radius * 1.25).add(pl.position), away);
       dir().enterPhase('space', spaceWorld);
+      if (openReach && mode === 'campaign') openReach.onPhase('space', spaceWorld);
       audio.ambience(null);
       rig.snap();
     }
@@ -684,6 +736,14 @@ async function main() {
       if (inp.missile) doAction();                  // E / MISSILE = use
       if (interior) interior.update(dt);
       else {
+        footRefreshT -= dt;
+        if (footRefreshT <= 0 && footEnv && footBase && openReach) {
+          footRefreshT = 0.5;
+          const L = footEnv.interactables; L.length = 0;
+          for (const it of footBase) L.push(it);
+          for (const it of openReach.footItems()) L.push(it);
+        }
+        if (openReach && mode === 'campaign') openReach.update(dt);
         player.update(dt, inp, ctx);
         ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx); ctx.pickups.update(dt, ctx);
         ctx.derelicts.update(dt);
@@ -759,13 +819,14 @@ async function main() {
     S.score = Math.round(ctx.stats.score); S.best = best; S.credits = camp ? Math.round(inv.state.credits) : ctx.stats.credits; S.kills = ctx.stats.kills;
     S.sector = sector + 1; S.sectorName = plan ? plan.name : ''; S.envName = envName();
     S.sectorLine = camp ? camp.sectorLine + (ctx.phase === 'surface' ? '  ·  SURFACE' : '') : '';
-    const ob = dir().objective || null;
+    const ob = (mode === 'campaign' && openReach && openReach.objective) || dir().objective || null;
     S.objective.text = ob ? ob.text : ''; S.objective.progress = ob ? ob.progress || 0 : 0;
     S.hint = (mode === 'campaign' && openReach && openReach.hint) || dir().hint || '';
     S.muted = audio.muted;
     S.joystick = input.joystick || null;
     S.showControls.brake = ctx.phase === 'space' || !!camp; S.showControls.jump = ctx.phase === 'surface';
     S.throttleMode = !!player.throttleMode; S.throttle = player.throttle;
+    S.instrument = mode === 'campaign' && openReach && (state === 'play' || state === 'foot') ? openReach.instrument : null;
     if (state === 'play' || state === 'dying') { ctx.powers.hud(S, project, W, H); if (camp) ctx.derelicts.hud(S, project, W, H); else S.markers = null; }
     else { S.powers = null; S.items = null; S.markers = null; }
     const bs = camp && camp.boss && camp.boss.enemy && camp.boss.enemy.alive ? camp.boss.enemy : null;

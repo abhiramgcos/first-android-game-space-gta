@@ -1,337 +1,452 @@
-// Open Reach (docs/OPEN_REACH.md), first playable slice: "Small Favor".
-//   A courier job at Cinderhold Docks (two coolant drums for the Hask mine) → warping to Hask drops you out in the
-//   Ashen Drift, where Juno Pike's tug is tied to a spinning ore drum → three ways to help → an optional shortcut
-//   through the drum → deliver on Hask → in a later session, Juno brings you in when you limp home damaged.
-// Owns: jobs, world flags, people (relationship points), the live encounter. Persists in inventory.state:
-//   job { id, drums, early } | null,  flags { id: session it was set },  people { id: points },  sessions
+// Open Reach (docs/OPEN_REACH.md): the expansion's director. Composes
+//   • the Small Favor encounter + Coolant Run (game/orsmallfavor.js)
+//   • six regional campaigns, 30 missions (game/ordata.js), opening as the original story advances
+//   • station job boards, careers and ranks, cruise signals on in-system warps
+//   • landmarks (one silhouette per destination, solid), background traffic, consequences of choices
+//   • the orbital clock (game/orbits.js), pins (story lead + personal goal), journal data, express routes
+// Steps are played by game/orrunner.js. Persists in inventory.state.or (+ flags / people / sessions / job).
 //
 //   createOpenReach(ctx, inv, ui) -> OR
-//   ui: { travel(id, direct), location() -> id, parkedOnSurface() -> bool, repairFree() }
-//   OR: jobsAt(stationId), accept(id), abandon(), routeVia(from, to), onArrive(id, world), onLeave(), update(dt),
-//       action() -> { id: 'or', label, op } | null, doAction(a), hud(S, project, W, H), hint, dockAssist(hullFrac), afterAssist(), flag(id), rel(id)
+//   ui: { travel(id, direct), location(), phase(), world(), parkedOnSurface(), repairFree(), choice(opts, cb),
+//         openInterior(opts), giveItem(id), state() }
 import * as THREE from 'three/webgpu';
-import { createSmallFavor } from '../entities/smallfavor.js';
-import { LOC } from './galaxy.js';
+import { createSmallFavorPlay, JOBS as SF_JOBS } from './orsmallfavor.js';
+import { createRunner } from './orrunner.js';
+import { REGIONS, REGION, MISSIONS_OR, OR_MISSION, JOB_TEMPLATES, BONUS_JOBS, SIGNALS, CONSEQUENCES, SOUVENIRS, CAREERS, RANKS, rankOf, PEOPLE } from './ordata.js';
+import { MISSIONS } from './story.js';
+import { LOC, SYS } from './galaxy.js';
+import { STATIONS, SHIP_UPGRADES, upgradeCost } from './trade.js';
+import { buildLandmark, buildActor, LANDMARKS } from '../entities/oractors.js';
+import { haulFactor, closeApproaches, posAt } from './orbits.js';
 
-export const JOBS = {
-  coolant: {
-    id: 'coolant', title: 'COOLANT RUN', station: 'cinderhold', to: 'hask', client: 'Hask Deep Mine',
-    drums: 2, pay: 700, early: 200, length: 'SHORT',
-    desc: 'Two drums of reactor coolant for the glacier mine on Hask. The route crosses the Ashen Drift. Land anywhere on Hask to deliver.'
-  }
-};
-export const PEOPLE = {
-  juno: { name: 'Juno Pike', ship: 'Small Favor' },
-  lamplighter: { name: 'Orrin Lamb, "Lamplighter"', ship: 'Guild dispatch' }
-};
-const TRUSTED = 2;
-const HOLD_TIME = 6;
+const SYS_ORDER = ['cinder', 'tidewell', 'drakon', 'glasswind', 'hollow', 'cradle'];
+const EXPRESS = [['cinder', 'drakon', 'express_cv_dr'], ['glasswind', 'cradle', 'express_gw_cr']];
+export { PEOPLE, SOUVENIRS, CAREERS, RANKS, REGIONS };
 
 export function createOpenReach(ctx, inv, ui) {
   const st = () => {
     const s = inv.state;
-    if (!s.flags || typeof s.flags !== 'object') s.flags = {};
-    if (!s.people || typeof s.people !== 'object') s.people = {};
-    if (s.job && !JOBS[s.job.id]) s.job = null;
-    if (s.job === undefined) s.job = null;
+    if (!s.or || typeof s.or !== 'object') s.or = {};
+    const o = s.or;
+    if (!o.missions) o.missions = {};
+    if (!o.careers) o.careers = {};
+    if (!o.souvenirs) o.souvenirs = {};
+    if (!o.regions) o.regions = {};
+    if (!o.seen) o.seen = {};
+    if (!(o.clock >= 0)) o.clock = 0;
+    if (!o.pin) o.pin = 'story';
     return s;
   };
-  const say = (speaker, text) => ctx.events.emit('dialogue', { speaker, text });
+  const O = () => st().or;
+  const sayLines = lines => { if (lines) for (const [speaker, text] of lines) ctx.events.emit('dialogue', { speaker, text }); };
   const notice = (text, color) => ctx.events.emit('notice', { text, color });
   const banner = (text, sub) => ctx.events.emit('banner', { text, sub });
   const play = (n, o) => { if (ctx.audio) ctx.audio.play(n, o); };
-  const flag = id => st().flags[id] != null;
-  const setFlag = id => { st().flags[id] = st().sessions | 0; inv.save(); };
-  const rel = (who, n) => { const p = st().people; if (n) { p[who] = (p[who] | 0) + n; inv.saveSoon(); } return p[who] | 0; };
+  const flag = id => st().flags && st().flags[id] != null;
+  const setFlag = id => { if (!st().flags) st().flags = {}; st().flags[id] = st().sessions | 0; inv.saveSoon(); };
+  const rel = (who, n) => { const p = st().people || (st().people = {}); if (n) { p[who] = (p[who] | 0) + n; inv.saveSoon(); } return p[who] | 0; };
 
-  let enc = null;     // live encounter in the Drift
-  const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _lp = new THREE.Vector3(), _n = new THREE.Vector3();
-  const markers = [0, 1, 2, 3].map(() => ({ x: 0, y: 0, label: '', color: '#ffc857', dist: 0, progress: 0, salvaging: false, onScreen: true, story: true }));
-  const scr = { x: 0, y: 0, behind: false };
+  const sf = createSmallFavorPlay(ctx, inv, ui);
 
-  function spawnEncounter(world) {
-    const sp = world.spawn;
-    const fwd = _v.copy(sp.forward).normalize();
-    const pos = sp.position.clone().addScaledVector(fwd, 560).add(_w.set(0, 25, 0));
-    for (let i = 0; i < 14 && world.collideSphere && world.collideSphere(pos, 90, _n) > 0; i++) pos.y += 70;   // clear of the rocks
-    const axis = new THREE.Vector3().crossVectors(fwd, _w.set(0, 1, 0));
-    if (axis.lengthSq() < 1e-4) axis.set(1, 0, 0);
-    const sf = createSmallFavor(ctx, { position: pos, axis, up: new THREE.Vector3(0, 1, 0) });
-    ctx.scene.add(sf.group);
-    enc = { sf, phase: 'stuck', holding: false, hold: 0, helped: false, offered: false, crossed: 0, prevX: null,
-      fetch: false, said50: false, said85: false, resolved: false, bumpT: 0 };
-    sf.onCouplingShot = () => resolve('shoot');
-    if (!ctx.shootables) ctx.shootables = [];
-    ctx.shootables.push(sf.coupling);
-    say('ECHO', 'Distress call on the Guild band. Dropping us out of cruise. It\'s close.');
-    say('JUNO', 'Small Favor to anyone listening. I\'m fine. My tow line isn\'t: it\'s wrapped round a spinning ore drum, and every turn winds it tighter.');
-    say('ECHO', 'Options. Match the spin and take the load with our tractor. Shoot the release coupling, the bright thing on the drum. Or tag it for Guild dispatch and keep flying.');
-    banner('DISTRESS CALL', 'SMALL FAVOR · THE ASHEN DRIFT');
+  // ---------------- runners ----------------
+  let missionR = null, jobR = null, signalR = null;
+  let landmark = null, landmarkPhase = null, lmPos = new THREE.Vector3();
+  const traffic = [];
+  let lastTravel = null;
+  const env = {
+    ctx, inv,
+    say: sayLines, notice, banner, play, flag, setFlag, rel,
+    loc: () => ui.location(), phase: () => ctx.phase, world: () => ctx.world,
+    landmark: () => (landmark && landmarkPhase === ctx.phase ? { position: lmPos, quaternion: landmark.group.quaternion } : null),
+    travel: (id, d) => ui.travel(id, d), choice: (o, cb) => ui.choice(o, cb), openInterior: o => ui.openInterior(o),
+    parked: () => ui.parkedOnSurface(),
+    onStep: () => inv.saveSoon(),
+    onDone: (task, rs) => onTaskDone(task, rs)
+  };
+
+  // ---------------- regions and missions ----------------
+  function originalDone(n) {
+    const s = st();
+    if (n >= MISSIONS.length) return !!s.complete;
+    const m = MISSIONS[n - 1];
+    return !!(m && s.done && s.done[m.id]) || !!s.complete;
   }
-
-  function resolve(kind) {
-    if (!enc || enc.resolved) return;
-    const sf = enc.sf;
-    enc.resolved = true; enc.holding = false; sf.setBeam(null);
-    if (kind === 'tractor') {
-      sf.release(); enc.phase = 'free'; enc.helped = true;
-      rel('juno', 2); setFlag('sf_helped');
-      play('locked');
-      say('JUNO', 'Weight\'s off... unhooking... and she\'s free! Kestrel, I owe you one.');
-      say('JUNO', 'Heading for Hask? That drum\'s hollow. When the slot in the middle bulkhead comes round, go straight through. Cuts the Drift in half.');
-      say('ECHO', 'I would like it noted that I am against this.');
-      enc.offered = true;
-    } else if (kind === 'shoot') {
-      sf.release(); enc.phase = 'free';
-      rel('juno', 1); setFlag('sf_shot');
-      play('explosionS', { pitch: 1.4 });
-      say('JUNO', 'Clean shot! Line\'s free. Not many could have made that one, Kestrel. Thanks.');
-    } else if (kind === 'tag') {
-      sf.frozen = true; enc.phase = 'tagged';
-      rel('lamplighter', 1); setFlag('sf_tagged');
-      say('LAMP', 'Coordinates logged, Kestrel. Recovery is on its way to the Small Favor.');
-      say('JUNO', 'On its way. Lovely. I\'ll put the kettle on.');
-    } else if (kind === 'cut') {
-      sf.cut = true; enc.phase = 'free';
-      setFlag('sf_cut');
-      play('explosionS', { pitch: 0.8 });
-      say('JUNO', 'Had to cut it myself. Lost the winch with it. Next time, Kestrel.');
+  function regionOpen(rid) { return !!O().regions[rid]; }
+  function mstate(id) { const ms = O().missions; return ms[id] || null; }
+  function missionStatus(m) {
+    const ms = mstate(m.id);
+    if (ms && ms.status) return ms.status;
+    if (!regionOpen(m.region)) return 'locked';
+    const prev = MISSIONS_OR.find(x => x.region === m.region && x.n === m.n - 1);
+    if (prev && missionStatus(prev) !== 'done') return 'locked';
+    return 'available';
+  }
+  function checkRegions() {
+    for (const r of REGIONS) {
+      if (regionOpen(r.id) || !originalDone(r.opensAfter)) continue;
+      O().regions[r.id] = st().sessions | 0;
+      banner('NEW REGIONAL STORY', SYS[r.sys].name + ' · ' + r.title);
+      sayLines(r.intro);
+      play('upgrade');
+      const first = MISSIONS_OR.find(m => m.region === r.id && m.n === 1);
+      if (first && !missionR) activateMission(first.id, true);
+      inv.save();
     }
-    setFlag('sf_resolved');
-    notice('Resume your route to Hask when ready (USE)', '#5fe3ff');
+  }
+  function activateMission(id, quiet) {
+    const m = OR_MISSION[id];
+    if (!m || missionStatus(m) === 'locked' || missionStatus(m) === 'done') return false;
+    if (missionR) { missionR.leave(); const prev = mstate(missionR.task.id); if (prev && prev.status === 'active') prev.status = 'paused'; }
+    const ms = O().missions[id] || (O().missions[id] = { status: 'active', rs: { step: 0, prog: 0, n: 0, branch: {} } });
+    ms.status = 'active';
+    O().active = id;
+    missionR = createRunner(env, { id: m.id, title: m.title, kind: 'mission', steps: m.steps }, ms.rs);
+    if (!quiet || ms.rs.step === 0) { banner(m.title.toUpperCase(), REGION[m.region].title); }
+    if (ms.rs.step === 0 && !ms.started) { ms.started = true; missionR.start(); } else missionR.arrive();
+    inv.save();
+    return true;
+  }
+  function onTaskDone(task, rs) {
+    if (task.kind === 'mission') {
+      const m = OR_MISSION[task.id], ms = mstate(task.id);
+      ms.status = 'done';
+      const r = m.reward || {};
+      if (r.credits) st().credits += r.credits;
+      if (r.items) for (const id of r.items) ui.giveItem(id);
+      if (r.rel) for (const k in r.rel) rel(k, r.rel[k]);
+      if (r.souvenir) O().souvenirs[r.souvenir] = st().sessions | 0;
+      banner('REGIONAL MISSION COMPLETE', m.title + (r.credits ? ' · +' + r.credits + ' credits' : ''));
+      play('upgrade');
+      if (missionR && missionR.task.id === task.id) { missionR.leave(); missionR = null; O().active = null; }
+      const next = MISSIONS_OR.find(x => x.region === m.region && x.n === m.n + 1);
+      if (next) setTimeout0(() => activateMission(next.id));
+      else { banner(REGION[m.region].title + ' COMPLETE', 'A souvenir for the Kestrel\'s shelf'); const other = MISSIONS_OR.find(x => mstate(x.id) && mstate(x.id).status === 'paused'); if (other) setTimeout0(() => activateMission(other.id, true)); }
+      inv.save();
+    } else if (task.kind === 'job') {
+      const j = O().job, tpl = j;
+      let pay = j.pay;
+      const early = j.par && (O().clock - j.start) <= j.par;
+      if (early && j.early) pay += j.early;
+      st().credits += pay;
+      careerUp(j.kind);
+      banner('JOB DONE', j.title + ' · +' + pay + ' credits' + (early && j.early ? ' (early)' : ''));
+      play('upgrade');
+      O().jobsDone = (O().jobsDone | 0) + 1;
+      O().job = null; jobR && jobR.leave(); jobR = null;
+      void tpl;
+      inv.save();
+    } else if (task.kind === 'signal') {
+      const sg = task.sig;
+      if (sg.pay) st().credits += sg.pay;
+      if (sg.goods && ctx.campaign && ctx.campaign.giveGood) { const g = ctx.campaign.randomGood ? ctx.campaign.randomGood(false) : 'rations'; ctx.campaign.giveGood(g, sg.goods); }
+      careerUp(sg.kind);
+      notice(sg.title + ' done' + (sg.pay ? ': +' + sg.pay + ' credits' : ''), '#6dff9a');
+      signalR && signalR.leave(); signalR = null;
+      inv.saveSoon();
+    }
+  }
+  let deferred = [];
+  function setTimeout0(f) { deferred.push(f); }
+
+  // ---------------- careers ----------------
+  function careerUp(kind) {
+    if (!kind) return;
+    const c = O().careers, before = rankOf(c[kind] | 0);
+    c[kind] = (c[kind] | 0) + 1;
+    const after = rankOf(c[kind]);
+    if (after > before) {
+      const C = CAREERS[kind];
+      banner(C.name.toUpperCase() + ' RANK ' + after, 'Trinket: ' + C.trinkets[after - 1]);
+      O().souvenirs['career_' + kind + '_' + after] = st().sessions | 0;
+    }
+  }
+  const rankK = kind => 1 + 0.1 * rankOf(O().careers[kind] | 0);
+
+  // ---------------- job boards ----------------
+  function stationRegion(stationId) { const L = LOC[stationId]; return L ? L.sys === 'hollow' ? 'hollow' : L.sys : null; }
+  function reachable(at) { if (!at || at === ui.location()) return true; const c = ctx.campaign; return !c || !c.canTravel || c.canTravel(at).ok; }
+  function jobTargets(steps) { return steps.map(s => s.at).filter(Boolean); }
+  function offers(stationId) {
+    const rid = stationRegion(stationId), out = [];
+    const tpls = (JOB_TEMPLATES[rid] || []).slice();
+    for (const b of BONUS_JOBS) if (b.region === rid && flag(b.flag)) tpls.push(b);
+    // rotate: three on the board at a time, changing as the clock runs
+    const k = Math.floor(O().clock / 600) + (st().visits && st().visits[stationId] | 0);
+    const shown = tpls.filter((t, i) => tpls.length <= 3 || ((i + k) % tpls.length) < 3 || t.flag);
+    for (const t of shown) {
+      const steps = t.steps();
+      if (!jobTargets(steps).every(reachable)) continue;
+      const first = jobTargets(steps)[0] || stationId;
+      const pay = Math.round(t.pay * rankK(t.kind) * haulFactor(stationId, first, O().clock) / 10) * 10;
+      out.push({ key: rid + ':' + t.id, tpl: t, title: t.title, desc: t.desc, pay, early: t.early || 0, par: t.par || 0, kind: t.kind, length: steps.length > 1 ? 'MEDIUM' : 'SHORT', to: first });
+    }
+    // orbital close approaches: a sprint courier run between the two bodies
+    for (const [a, b] of closeApproaches(LOC[stationId].sys, O().clock)) {
+      const to = a === stationId ? b : b === stationId ? a : null;
+      if (!to || !reachable(to)) continue;
+      const surf = LOC[to].kind === 'planet';
+      out.push({ key: rid + ':sprint:' + to, tpl: { id: 'sprint', kind: 'courier', steps: () => [surf ? { type: 'deliver', at: to, phase: 'surface', verb: 'DELIVER', text: 'Land on ' + LOC[to].name + ' and deliver' } : { type: 'goto', at: to, text: 'Fly to ' + LOC[to].name }] },
+        title: 'CLOSE-APPROACH SPRINT', desc: LOC[stationId].name + ' and ' + LOC[to].name + ' are passing close. A quick, well-paid run while it lasts.', pay: Math.round(500 * rankK('courier') / 10) * 10, early: 250, par: 90, kind: 'courier', length: 'SHORT', to });
+    }
+    return out;
+  }
+  function startJob(o) {
+    if (O().job || st().job) return false;
+    const steps = o.tpl.steps();
+    O().job = { key: o.key, title: o.title, kind: o.kind, pay: o.pay, early: o.early, par: o.par, start: O().clock, region: o.key.split(':')[0], tplId: o.tpl.id, to: o.to, rs: { step: 0, prog: 0, n: 0, branch: {} } };
+    jobR = createRunner(env, { id: 'job', title: o.title, kind: 'job', steps }, O().job.rs);
+    jobR.start();
+    sayLines([['LAMP', 'Job logged: ' + o.title.toLowerCase() + '. ' + o.pay + ' credits on completion' + (o.early ? ', ' + o.early + ' more if you are quick' : '') + '.']]);
+    notice('Job accepted: ' + o.title, '#ffc857');
+    inv.save();
+    return true;
+  }
+  function restoreJob() {
+    const j = O().job;
+    if (!j || jobR) return;
+    const t = (JOB_TEMPLATES[j.region] || []).concat(BONUS_JOBS).find(x => x.id === j.tplId);
+    let steps = t ? t.steps() : null;
+    if (!steps && j.tplId === 'sprint' && j.to) steps = [LOC[j.to].kind === 'planet' ? { type: 'deliver', at: j.to, phase: 'surface', verb: 'DELIVER', text: 'Land on ' + LOC[j.to].name + ' and deliver' } : { type: 'goto', at: j.to, text: 'Fly to ' + LOC[j.to].name }];
+    if (!steps) { O().job = null; return; }
+    jobR = createRunner(env, { id: 'job', title: j.title, kind: 'job', steps }, j.rs);
   }
 
-  function bump(player, lp, sign) {
-    const sf = enc.sf;
-    // push back out of the bulkhead the way you came, and bounce
-    lp.x = sign * 4.5;
-    sf.toWorld(lp, player.position);
-    if (player.velocity) player.velocity.multiplyScalar(-0.35);
-    if (player.throttle != null) player.throttle = Math.min(player.throttle, 0.1);
-    if (ctx.fx && ctx.fx.shake) ctx.fx.shake(0.7);
-    play('hit', { pitch: 0.5, volume: 1.4 });
-    enc.crossed = 0; enc.bumpT = 1.2;
-    const j = st().job;
-    if (j && j.drums >= 2 && !sf.loose.active) {
-      j.drums = 1; inv.save();
-      setFlag('sf_bumped');
-      // it tumbles out of the drum's open end, away from you
-      sf.endPoint(-sign, _v);
-      sf.toWorld(_w.set(-sign * 30, 8, 6), _n); _w.subVectors(_n, sf.group.position).normalize().multiplyScalar(11);
-      sf.spawnLoose(_v, _w);
-      enc.looseT = 2;
-      say('JUNO', 'Ooh. That\'s a drum loose out of your hold, Kestrel. Chase it, or I can fetch it for you.');
-    } else say('ECHO', 'That was the bulkhead. Wait for the slot.');
+  // ---------------- cruise signals ----------------
+  function rollSignal(id) {
+    if (signalR || ctx.phase !== 'space' || !lastTravel || lastTravel.to !== id) return;
+    const from = LOC[lastTravel.from], to = LOC[id];
+    if (!from || !to || from.sys !== to.sys || lastTravel.from === id) return;
+    if (missionR && missionR.step && missionR.step.at === id) return;
+    if (jobR && jobR.step && jobR.step.at === id && jobR.step.type !== 'deliver') return;
+    if (Math.random() > 0.32) return;
+    const rid = to.sys;
+    const pool = SIGNALS.filter(s => !s.regions || s.regions.includes(rid));
+    const sg = pool[Math.floor(Math.random() * pool.length)];
+    const steps = sg.steps.map(s => Object.assign({}, s, { at: id }));
+    signalR = createRunner(env, { id: 'sig', title: sg.title, kind: 'signal', steps, sig: sg }, { step: 0, prog: 0, n: 0, branch: {} });
+    sayLines([['ECHO', 'Signal on the route: ' + sg.line]]);
+    signalR.start();
   }
 
-  const R = {
-    JOBS,
-    hint: '',
-    flag, rel,
-    get job() { return st().job; },
-    get encounter() { return enc; },
-    jobsAt(stationId) {
-      const out = [];
-      for (const id in JOBS) {
-        const J = JOBS[id];
-        if (J.station !== stationId) continue;
-        const j = st().job;
-        out.push({ job: J, status: j && j.id === id ? 'active' : flag(id + '_done') ? 'done' : j ? 'busy' : 'offer' });
+  // ---------------- landmarks, traffic, consequences ----------------
+  let origCollide = null, patchedWorld = null;
+  function unpatchWorld() { if (patchedWorld && origCollide) patchedWorld.collideSphere = origCollide; patchedWorld = null; origCollide = null; }
+  const _c = new THREE.Vector3(), _d = new THREE.Vector3();
+  function placeLandmark(id, world) {
+    removeLandmark();
+    const L = LANDMARKS[id];
+    if (!L || !world || L.phase !== ctx.phase) return;
+    const lm = buildLandmark(id);
+    if (!lm) return;
+    const sp = world.spawn, fwd = _c.copy(sp.forward).normalize(), side = _d.crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    if (ctx.phase === 'surface') {
+      lmPos.copy(sp.position).addScaledVector(fwd, 430).addScaledVector(side, 140);
+      let g = world.heightAt ? world.heightAt(lmPos.x, lmPos.z) : 0;
+      if (world.hazardLevel != null && g < world.hazardLevel) g = world.hazardLevel;
+      lmPos.y = g;
+    } else {
+      lmPos.copy(sp.position).addScaledVector(fwd, 1000).addScaledVector(side, (STATIONS[id] ? -480 : 320)).add(new THREE.Vector3(0, 60, 0));
+      for (let i = 0; i < 10 && world.collideSphere && world.collideSphere(lmPos, lm.radius * 0.7, _c) > 0; i++) lmPos.y += 140;
+    }
+    lm.group.position.copy(lmPos);
+    lm.group.rotation.y = Math.atan2(-fwd.x, -fwd.z);
+    lm.group.updateMatrixWorld(true);
+    ctx.scene.add(lm.group);
+    landmark = lm; landmarkPhase = ctx.phase;
+    // solid: fold its spheres into the world's collision test
+    const cols = lm.colliders.map(c => ({ p: new THREE.Vector3(c.x, c.y, c.z).applyMatrix4(lm.group.matrixWorld), r: c.r }));
+    if (world.collideSphere) {
+      origCollide = world.collideSphere; patchedWorld = world;
+      const orig = origCollide;
+      world.collideSphere = (pos, r, outN) => {
+        let depth = orig.call(world, pos, r, outN);
+        for (let i = 0; i < cols.length; i++) {
+          const c = cols[i], dx = pos.x - c.p.x, dy = pos.y - c.p.y, dz = pos.z - c.p.z, dd = Math.sqrt(dx * dx + dy * dy + dz * dz), pen = c.r + r - dd;
+          if (pen > depth && dd > 1e-4) { depth = pen; if (outN) outN.set(dx / dd, dy / dd, dz / dd); }
+        }
+        return depth;
+      };
+    }
+  }
+  function removeLandmark() {
+    unpatchWorld();
+    if (landmark) { ctx.scene.remove(landmark.group); landmark.group.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
+    landmark = null; landmarkPhase = null;
+  }
+  function clearTraffic() { for (const t of traffic) ctx.scene.remove(t.m); traffic.length = 0; }
+  function addTraffic(prop, center, n, radius) {
+    for (let i = 0; i < n; i++) {
+      const m = buildActor(prop);
+      const t = { m, c: center.clone(), r: radius + i * 70, a: Math.random() * Math.PI * 2, w: (14 + Math.random() * 10) / (radius + i * 70), y: (i - n / 2) * 30 };
+      ctx.scene.add(m); traffic.push(t);
+    }
+  }
+  function updateTraffic(dt) {
+    for (const t of traffic) {
+      t.a += t.w * dt;
+      const x = t.c.x + Math.cos(t.a) * t.r, z = t.c.z + Math.sin(t.a) * t.r;
+      t.m.position.set(x, t.c.y + t.y, z);
+      t.m.rotation.set(0, -t.a, 0);
+    }
+  }
+  function arriveConsequences(id, world) {
+    clearTraffic();
+    if (ctx.phase !== 'space') return;
+    const L = LOC[id];
+    const center = world.station ? world.station.position : lmPos;
+    if (STATIONS[id] && world.station) addTraffic(id === 'ironreach' ? 'gunboat' : 'freighter', world.station.position, 2, 420);
+    for (const c of CONSEQUENCES) {
+      if (!flag(c.flag) || !(c.at === id || (c.sys && c.sys === L.sys))) continue;
+      const key = c.flag + '@' + id;
+      if ((O().seen[key] | 0) !== (st().sessions | 0)) { O().seen[key] = st().sessions | 0; sayLines(c.arrive); }
+      if (c.traffic) for (const t of c.traffic) addTraffic(t.prop, center, t.n, 300);
+      if (c.flock && ctx.enemies) for (let i = 0; i < 3; i++) {
+        _c.copy(world.spawn.position).addScaledVector(world.spawn.forward, 500 + i * 60).add(new THREE.Vector3((i - 1) * 80, 60, 0));
+        ctx.enemies.spawn('drake', _c, { calm: true, anchor: _c.clone(), patrolRadius: 260, tag: 'flock', scale: 0.8 });
       }
+    }
+  }
+
+  // ---------------- the director API ----------------
+  let regionT = 0, goalT = 0;
+  const R = {
+    sf,
+    get hint() {
+      if (sf.encounter) return sf.hint;
+      const pinned = O().pin === 'region' && missionR ? missionR : null;
+      if (signalR && signalR.step && signalR.step.at === ui.location()) return 'SIGNAL: ' + signalR.text;
+      if (pinned) return pinned.hint || (jobR ? 'JOB: ' + jobR.text : '');
+      if (jobR) return 'JOB: ' + jobR.text + (jobR.hint ? ' · ' + jobR.hint : '');
+      if (sf.hint) return sf.hint;
+      if (missionR && missionR.step && missionR.step.at === ui.location()) return '◆ ' + missionR.task.title + ': ' + missionR.text;
+      return '';
+    },
+    // a pinned regional mission replaces the story objective on the HUD
+    get objective() {
+      if (O().pin !== 'region' || !missionR) return null;
+      return { text: '◆ ' + missionR.text, progress: missionR.progress };
+    },
+    get instrument() { return (missionR && missionR.instrument) || (jobR && jobR.instrument) || (signalR && signalR.instrument) || null; },
+    flag, rel, setFlag,
+
+    // ---- jobs ----
+    jobsAt(stationId) {
+      const out = sf.jobsAt(stationId).map(x => ({ key: 'coolant', title: x.job.title, desc: x.job.desc, pay: x.job.pay, early: x.job.early, length: x.job.length, status: x.status === 'offer' && O().job ? 'busy' : x.status, client: x.job.client }));
+      const busy = !!(O().job || st().job);
+      for (const o of offers(stationId)) out.push({ key: o.key, title: o.title, desc: o.desc, pay: o.pay, early: o.early, length: o.length, kind: o.kind, status: O().job && O().job.key === o.key ? 'active' : busy ? 'busy' : 'offer', o });
       return out;
     },
-    accept(id) {
-      const J = JOBS[id];
-      if (!J || st().job || flag(id + '_done')) return false;
-      st().job = { id, drums: J.drums, early: false };
-      inv.save();
-      say('LAMP', 'Lamplighter, Guild dispatch. Two drums of coolant for the Hask Deep Mine. ' + J.pay + ' credits on delivery, more if it\'s early. Fly safe, Kestrel.');
-      say('ECHO', 'Hask is across the Ashen Drift. Open the MAP and warp there.');
-      notice('Job accepted: ' + J.title, '#ffc857');
-      return true;
+    get job() {
+      if (st().job) { const j = st().job; return { title: SF_JOBS[j.id].title, detail: j.drums + ' DRUM' + (j.drums === 1 ? '' : 'S') + ' ABOARD' + (j.early ? ' · EARLY' : '') }; }
+      if (O().job) return { title: O().job.title, detail: jobR ? jobR.text : '' };
+      return null;
     },
-    abandon() { st().job = null; inv.save(); notice('Job abandoned', '#ff9a3c'); },
-    // a warp inside Cinder Verge to Hask, carrying the coolant, drops out in the Drift the first time
-    routeVia(from, to) {
-      const j = st().job;
-      if (!j || j.id !== 'coolant' || flag('sf_resolved') || to !== 'hask' || from === 'ashen_drift') return null;
-      if (!LOC[from] || LOC[from].sys !== 'cinder') return null;
-      return 'ashen_drift';
+    accept(key, stationId) {
+      if (key === 'coolant') { if (O().job) return false; return sf.accept('coolant'); }
+      const o = offers(stationId || ui.location()).find(x => x.key === key);
+      return o ? startJob(o) : false;
     },
+    abandon() {
+      if (st().job) sf.abandon();
+      if (O().job) { if (jobR) jobR.leave(); jobR = null; O().job = null; inv.save(); notice('Job abandoned', '#ff9a3c'); }
+    },
+
+    // ---- missions / journal ----
+    regions() { return REGIONS.map(r => ({ r, open: regionOpen(r.id), missions: MISSIONS_OR.filter(m => m.region === r.id).map(m => ({ m, status: missionStatus(m), step: mstate(m.id) && mstate(m.id).rs.step })) })); },
+    get activeMission() { return missionR ? { id: missionR.task.id, title: missionR.task.title, text: missionR.text, at: missionR.step && missionR.step.at } : null; },
+    activate(id) { return activateMission(id); },
+    get pin() { return O().pin; },
+    setPin(p) { O().pin = p === 'region' ? 'region' : 'story'; inv.saveSoon(); },
+    get goal() { return O().goal || null; },
+    setGoal(g) { O().goal = g || null; inv.saveSoon(); },
+    goalInfo() {
+      const g = O().goal; if (!g) return null;
+      if (g.kind === 'upgrade') { const u = SHIP_UPGRADES.find(x => x.id === g.id); if (!u) return null; const lv = (st().ship[u.id] | 0); if (lv >= u.max) return { text: u.name + ' maxed', done: true }; const c = upgradeCost(u, lv); return { text: 'Save ' + c.toLocaleString('en-US') + ' for ' + u.name + ' ' + (lv + 1), progress: Math.min(1, st().credits / c), done: st().credits >= c, at: null }; }
+      if (g.kind === 'career') { const n = O().careers[g.id] | 0, r = rankOf(n), next = RANKS[Math.min(RANKS.length - 1, r + 1)]; return { text: CAREERS[g.id].name + ' rank ' + (r + 1) + ' (' + n + '/' + next + ')', progress: Math.min(1, n / next), done: r >= RANKS.length - 1 }; }
+      return null;
+    },
+    pinTargets() {   // where the pins point (map)
+      const out = {};
+      if (missionR && missionR.step && missionR.step.at) out.lead = missionR.step.at;
+      else if (ctx.campaign && ctx.campaign.step) out.lead = ctx.campaign.step.at || ctx.campaign.step.to || null;
+      if (O().job && jobR && jobR.step) out.job = jobR.step.at || null;
+      return out;
+    },
+    careers() { return Object.keys(CAREERS).map(k => ({ id: k, name: CAREERS[k].name, n: O().careers[k] | 0, rank: rankOf(O().careers[k] | 0), trinkets: CAREERS[k].trinkets })); },
+    souvenirs() { return Object.keys(O().souvenirs).map(id => { if (SOUVENIRS[id]) return { id, name: SOUVENIRS[id].name, desc: SOUVENIRS[id].desc }; const m = /^career_(\w+)_(\d)$/.exec(id); if (m) return { id, name: CAREERS[m[1]].trinkets[+m[2] - 1], desc: CAREERS[m[1]].name + ' rank ' + m[2] }; return null; }).filter(Boolean); },
+    people() { return Object.keys(PEOPLE).map(k => ({ id: k, name: PEOPLE[k].name, role: PEOPLE[k].role, rel: rel(k) })).filter(p => p.rel > 0); },
+    get clock() { return O().clock; },
+
+    // ---- travel ----
+    routeVia(from, to) { lastTravel = { from, to }; return sf.routeVia(from, to); },
+    express(from, to) {
+      const a = LOC[from] && LOC[from].sys, b = LOC[to] && LOC[to].sys;
+      if (!a || !b || a === b) return false;
+      if (flag('cr_warden')) return true;
+      return EXPRESS.some(([x, y, f]) => flag(f) && ((a === x && b === y) || (a === y && b === x)));
+    },
+    jumpFee(from, to) {
+      const a = LOC[from] && LOC[from].sys, b = LOC[to] && LOC[to].sys;
+      if (!a || !b || a === b || R.express(from, to)) return 0;
+      return 40 * Math.abs(SYS_ORDER.indexOf(a) - SYS_ORDER.indexOf(b));
+    },
+    priceMod(stationId) { let k = 1; for (const c of CONSEQUENCES) if (c.prices && c.prices[stationId] && flag(c.flag)) k *= c.prices[stationId]; return k; },
+
+    // ---- world hooks ----
     onArrive(id, world) {
-      R.onLeave();
-      const j = st().job;
-      if (id === 'ashen_drift' && j && j.id === 'coolant' && !flag('sf_resolved')) spawnEncounter(world);
-      else if (id === 'hask' && j && j.id === 'coolant') {
-        say('ECHO', 'Hask. Drop into the atmosphere, land anywhere near the mine, and hand over the coolant.');
-        if (j.early) banner('EARLY ARRIVAL', 'The shortcut paid off');
-      }
+      sf.onArrive(id, world);
+      placeLandmark(id, world);
+      arriveConsequences(id, world);
+      restoreJob();
+      if (!missionR && O().active) activateMission(O().active, true);
+      if (signalR) { signalR.leave(); signalR = null; }
+      for (const r of [missionR, jobR]) if (r) r.arrive();
+      rollSignal(id);
+      if (O().job && jobR && jobR.step && jobR.step.type === 'goto') jobR.arrive();
+    },
+    onPhase(phase, world) {
+      placeLandmark(ui.location(), world);
+      if (phase !== 'space') clearTraffic();
+      for (const r of [missionR, jobR, signalR]) if (r) r.arrive();
     },
     onLeave() {
-      if (!enc) return;
-      const sh = ctx.shootables, i = sh ? sh.indexOf(enc.sf.coupling) : -1;
-      if (i >= 0) sh.splice(i, 1);
-      enc.sf.dispose(); enc = null; R.hint = '';
+      sf.onLeave();
+      for (const r of [missionR, jobR, signalR]) if (r) r.leave();
+      if (signalR) signalR = null;
+      removeLandmark(); clearTraffic();
     },
+    onDocked(at) { for (const r of [missionR, jobR, signalR]) if (r) r.onDocked(at); },
+    onClue(d) { for (const r of [missionR, jobR, signalR]) if (r && r.ownsDerelict(d)) { r.onClue(d); return true; } return false; },
+    onBoardShip() { for (const r of [missionR, jobR, signalR]) if (r) r.onBoardShip(); },
+    footItems() { const out = []; for (const r of [missionR, jobR, signalR]) { const f = r && r.foot(); if (f) for (const it of f) if (!it.done) out.push(it); } return out; },
+
     update(dt) {
-      const p = ctx.player;
-      const j = st().job;
-      if (!enc) {
-        R.hint = j && j.id === 'coolant' ? (ui.location() === 'hask' ? 'JOB: land on Hask and deliver the coolant (USE)' : 'JOB: coolant for Hask · ' + j.drums + ' drum' + (j.drums === 1 ? '' : 's')) : '';
-        return;
-      }
-      const sf = enc.sf;
+      O().clock += dt * (ctx.settings && ctx.settings.slowOrbits ? 0.5 : 1);
+      if (deferred.length) { const d = deferred; deferred = []; for (const f of d) f(); }
       sf.update(dt);
-      if (enc.bumpT > 0) enc.bumpT -= dt;
-      const dist = p.position.distanceTo(sf.group.position);
-      if (enc.phase === 'stuck') {
-        if (sf.tension > 0.5 && !enc.said50) { enc.said50 = true; say('JUNO', 'Line\'s at half. Not panicking. Just mentioning it.'); }
-        if (sf.tension > 0.85 && !enc.said85) { enc.said85 = true; say('JUNO', 'Right, I\'m getting the cutters out.'); }
-        if (sf.tension >= 1) { resolve('cut'); return; }
-        if (enc.holding) {
-          const ok = dist < sf.drum.radius + 130 && (p.speed || 0) < 40;
-          const K = ctx.gear && ctx.gear.K;
-          const k = 1 + (K && K.magnet ? K.magnet / 25 : 0);
-          enc.hold = ok ? enc.hold + dt * k : Math.max(0, enc.hold - dt * 0.6);
-          sf.setBeam(p.position);
-          if (dist > 420) { enc.holding = false; sf.setBeam(null); say('JUNO', 'Lost you. Come back and hold steady.'); }
-          if (enc.hold >= HOLD_TIME) resolve('tractor');
-        }
-      }
-      // the drum's shell is solid; the bulkhead has one slot
-      sf.localOf(p.position, _lp);
-      const half = sf.drum.half, Rd = sf.drum.radius;
-      const r = Math.hypot(_lp.y, _lp.z);
-      if (Math.abs(_lp.x) < half + 1 && Math.abs(r - Rd) < 4.6 && r > 1e-3) {
-        const target = r < Rd ? Rd - 4.6 : Rd + 4.6;
-        _lp.y *= target / r; _lp.z *= target / r;
-        sf.toWorld(_lp, p.position);
-        if (p.velocity) p.velocity.multiplyScalar(0.6);
-      }
-      const inside = r < Rd - 2 && Math.abs(_lp.x) < half;
-      if (inside && enc.prevX != null && Math.sign(_lp.x) !== Math.sign(enc.prevX) && enc.bumpT <= 0) {
-        if (sf.angleBlocked(_lp)) bump(p, _lp, Math.sign(enc.prevX));
-        else { enc.crossed = Math.sign(_lp.x); play('lock', { pitch: 1.6 }); }
-      }
-      enc.prevX = inside ? _lp.x : null;
-      // shortcut: through the slot and out of the far end
-      if (enc.helped && enc.crossed && Math.sign(_lp.x) === enc.crossed && Math.abs(_lp.x) > half + 3 && r < Rd + 8) {
-        enc.crossed = 0;
-        if (j) j.early = true;
-        setFlag('sf_shortcut'); rel('juno', 1);
-        say('JUNO', 'Ha! Clean through. You\'ll beat the schedule, Kestrel.');
-        notice('SHORTCUT · arriving early', '#6dff9a');
-        ui.travel('hask', true);
-        return;
-      }
-      // the loose drum: chase it, or Juno fetches it
-      if (sf.loose.active) {
-        if (enc.looseT > 0) enc.looseT -= dt;
-        if (enc.looseT <= 0 && p.position.distanceTo(sf.loose.position) < 10) {
-          sf.takeLoose(); if (j) { j.drums = Math.min(2, j.drums + 1); inv.save(); }
-          play('pickup'); notice('Coolant drum recovered', '#5fe3ff');
-          say('JUNO', 'Nice catch.');
-        } else if (enc.fetch) {
-          sf.tugGoTo(sf.loose.position, 26);
-          if (sf.tug.position.distanceTo(sf.loose.position) < 9) {
-            sf.takeLoose(); enc.fetch = false; sf.tugGoTo(null);
-            if (j) { j.drums = Math.min(2, j.drums + 1); inv.save(); }
-            setFlag('sf_juno_caught');
-            say('JUNO', 'Got it. I\'ll drop it at the Hask mine myself on my way. Go on.');
-          }
-        } else if (sf.loose.position.distanceTo(sf.group.position) > 1600) {
-          sf.takeLoose(); notice('The coolant drum drifted out of reach', '#ff9a3c');
-        }
-      }
-      R.hint = enc.phase === 'stuck'
-        ? (enc.holding ? 'Hold steady near the drum: ' + Math.round(enc.hold / HOLD_TIME * 100) + '%' : 'Help Juno: hold the drum (USE up close), shoot the coupling, or tag it (USE)')
-        : enc.helped && !flag('sf_shortcut') ? 'Shortcut: fly through the drum when the bulkhead slot lines up' : 'Resume your route to Hask (USE)';
+      regionT -= dt;
+      if (regionT <= 0) { regionT = 1; checkRegions(); if (!missionR && O().active) activateMission(O().active, true); restoreJob(); }
+      for (const r of [missionR, jobR, signalR]) if (r) r.update(dt);
+      updateTraffic(dt);
+      goalT -= dt;
+      if (goalT <= 0) { goalT = 2; const gi = R.goalInfo(); if (gi && gi.done && !O().goalSaid) { O().goalSaid = true; notice('Personal goal reached: ' + gi.text, '#6dff9a'); } else if (gi && !gi.done) O().goalSaid = false; }
     },
     action() {
-      const p = ctx.player, j = st().job;
-      if (ctx.phase === 'surface' && ui.location() === 'hask' && j && j.id === 'coolant' && j.drums > 0 && ui.parkedOnSurface()) {
-        return { id: 'or', label: 'DELIVER COOLANT', op: 'deliver' };
-      }
-      if (!enc || ctx.phase !== 'space') return null;
-      const sf = enc.sf, dist = p.position.distanceTo(sf.group.position);
-      if (enc.phase === 'stuck') {
-        if (enc.holding) return { id: 'or', label: 'LET GO', op: 'letgo' };
-        if (dist < sf.drum.radius + 130 && (p.speed || 0) < 45) return { id: 'or', label: 'HOLD THE DRUM', op: 'hold' };
-        if (dist < 1200) return { id: 'or', label: 'TAG FOR GUILD', op: 'tag' };
-        return null;
-      }
-      if (sf.loose.active && !enc.fetch && enc.phase === 'free' && !sf.cut) return { id: 'or', label: 'ASK JUNO', op: 'fetch' };
-      return { id: 'or', label: 'GO ON TO HASK', op: 'resume' };
+      const a = sf.action(); if (a) return a;
+      for (const r of [missionR, jobR, signalR]) { const x = r && r.action(); if (x) return { id: 'or', label: x.label, op: x.op, runner: r }; }
+      return null;
     },
-    doAction(a) {
-      if (!a) return;
-      const j = st().job;
-      switch (a.op) {
-        case 'hold':
-          if (!enc) return;
-          enc.holding = true; play('lock');
-          say('JUNO', 'That\'s it. Match her spin and hold steady.');
-          break;
-        case 'letgo': if (enc) { enc.holding = false; enc.sf.setBeam(null); } break;
-        case 'tag': resolve('tag'); break;
-        case 'fetch': if (enc) { enc.fetch = true; say('JUNO', 'On it.'); } break;
-        case 'resume':
-          if (enc && enc.sf.loose.active) notice('You left a coolant drum behind', '#ff9a3c');
-          ui.travel('hask', true);
-          break;
-        case 'deliver': {
-          if (!j) return;
-          const J = JOBS[j.id];
-          const pay = Math.round(J.pay * j.drums / J.drums) + (j.early ? J.early : 0);
-          inv.state.credits += pay;
-          setFlag(j.id + '_done');
-          say('HASK', j.drums < J.drums ? 'One drum short, but we\'ll manage. Thanks, Kestrel.' : j.early ? 'Early! You\'re the first courier to beat the Drift all year.' : 'Both drums, intact. The reactor thanks you. So do we.');
-          if (flag('sf_juno_caught')) say('HASK', 'And a tug pilot dropped off your other drum, with your call sign chalked on it. Friends in odd places.');
-          banner('DELIVERED', '+' + pay + ' credits' + (j.early ? ' · early bonus' : ''));
-          play('upgrade');
-          st().job = null; inv.save();
-          break;
-        }
-      }
-    },
-    // HUD markers for the encounter (pushed into S.markers)
+    doAction(a) { if (a.runner) a.runner.doAction(a.op); else sf.doAction(a); },
     hud(S, project, W, H) {
-      if (!enc || !S.markers || ctx.phase !== 'space') return;
-      const p = ctx.player, sf = enc.sf;
-      let m = 0;
-      const put = (pos, label, color, progress) => {
-        const o = markers[m++];
-        project(pos, scr);
-        o.x = Math.max(24, Math.min(W - 24, scr.x)); o.y = Math.max(70, Math.min(H - 90, scr.y));
-        o.onScreen = !scr.behind; o.dist = p.position.distanceTo(pos); o.label = label; o.color = color; o.progress = progress || 0;
-        S.markers.push(o);
-      };
-      if (enc.phase === 'stuck') {
-        put(sf.tug.position, 'SMALL FAVOR · LINE ' + Math.round(sf.tension * 100) + '%', '#ffc857', enc.holding ? enc.hold / HOLD_TIME : sf.tension);
-        if (p.position.distanceTo(sf.coupling.position) < 1100) put(sf.coupling.position, 'COUPLING', '#ff4fd8', 0);
-      } else put(sf.tug.position, 'SMALL FAVOR', '#ffc857', 0);
-      if (enc.helped && !flag('sf_shortcut')) {
-        // the end of the drum nearest you
-        sf.localOf(p.position, _lp);
-        sf.endPoint(_lp.x >= 0 ? 1 : -1, _v);
-        const wait = sf.slotWait(_lp.set(0, _lp.y, _lp.z));
-        put(_v, wait <= 0 ? 'SHORTCUT · SLOT OPEN' : 'SHORTCUT · SLOT ' + Math.ceil(wait) + 's', '#6dff9a', 0);
-      }
-      if (sf.loose.active) put(sf.loose.position, 'COOLANT DRUM', '#5fe3ff', 0);
+      if (!S.markers) return;
+      sf.hud(S, project, W, H);
+      for (const r of [missionR, jobR, signalR]) if (r) r.markers(S, project, W, H);
     },
-    // later sessions: Juno talks you in when you come home hurt
-    dockAssist(hullFrac) {
-      const s = st();
-      if (!flag('sf_helped') || flag('juno_assist') || rel('juno') < TRUSTED || hullFrac >= 0.5) return false;
-      if ((s.sessions | 0) <= (s.flags.sf_helped | 0)) return false;          // not in the same session you helped her
-      setFlag('juno_assist');
-      say('JUNO', 'Small Favor to Kestrel. Leave the throttle alone. I\'ve got you.');
-      return true;
-    },
-    afterAssist() {
-      ui.repairFree();
-      say('JUNO', 'There. Hull\'s patched, first one\'s on me. Now we\'re even. Mostly.');
-    }
+    dockAssist: h => sf.dockAssist(h),
+    afterAssist: () => sf.afterAssist(),
+    // test hooks
+    _runners: () => ({ missionR, jobR, signalR }),
+    _openRegion(rid) { O().regions[rid] = st().sessions | 0; const first = MISSIONS_OR.find(m => m.region === rid && m.n === 1); if (first && !missionR) activateMission(first.id, true); }
   };
   return R;
 }

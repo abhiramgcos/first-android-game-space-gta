@@ -176,7 +176,7 @@ export function createInterior(ctx, opts) {
       boxes.push([cx2 - 0.6, cx2 + 0.6, cz2 - 0.6, cz2 + 0.6]);
       const core = lampPool.alloc();
       lampPool.setTransform(core, _v.set(cx2, OY + 1.35, cz2), null, 2.4); lampPool.setColor(core, MAG);
-      const st = { position: new THREE.Vector3(cx2, OY + 1.2, cz2), radius: 0.9, label: opts.story.name, verb: 'TAKE', done: false, story: true, lamp: core,
+      const st = { position: new THREE.Vector3(cx2, OY + 1.2, cz2), radius: 0.9, label: opts.story.name, verb: opts.story.verb || 'TAKE', done: false, story: true, lamp: core,
         use() { if (st.done) return; st.done = true; lampPool.setColor(core, DIM); lampPool.commit(); if (opts.onStory) opts.onStory(st); } };
       interactables.push(st);
       // a terminal bank around the walls
@@ -187,7 +187,7 @@ export function createInterior(ctx, opts) {
     cellPos(rooms.storyCell[0], rooms.storyCell[1], _v);
     const core = lampPool.alloc(), p = _v.clone();
     lampPool.setTransform(core, _v.set(p.x, OY + 1.2, p.z), null, 2.4); lampPool.setColor(core, MAG);
-    const st = { position: new THREE.Vector3(p.x, OY + 1.2, p.z), radius: 0.9, label: opts.story.name, verb: 'TAKE', done: false, story: true, lamp: core,
+    const st = { position: new THREE.Vector3(p.x, OY + 1.2, p.z), radius: 0.9, label: opts.story.name, verb: opts.story.verb || 'TAKE', done: false, story: true, lamp: core,
       use() { if (st.done) return; st.done = true; lampPool.setColor(core, DIM); lampPool.commit(); if (opts.onStory) opts.onStory(st); } };
     interactables.push(st);
   }

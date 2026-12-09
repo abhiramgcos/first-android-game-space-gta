@@ -31,16 +31,19 @@ export const STATIONS = {
 export const STATION_AT = id => STATIONS[id] || null;
 
 const k = (st, gid) => (st && st.demand && st.demand[gid]) || 1;
+// Open Reach consequences scale a station's prices (set by main.js; 1 when unset)
+export const PRICE_MOD = { fn: null };
+const pm = stationId => (PRICE_MOD.fn ? PRICE_MOD.fn(stationId) || 1 : 1);
 export function sellPrice(stationId, gid) {            // what the station pays you
   const g = GOOD[gid], st = STATIONS[stationId];
   if (!g || !st) return 0;
   if (g.illegal && !st.black) return 0;
-  return Math.max(1, Math.round(g.base * k(st, gid)));
+  return Math.max(1, Math.round(g.base * k(st, gid) * pm(stationId)));
 }
 export function buyPrice(stationId, gid) {             // what you pay the station
   const g = GOOD[gid], st = STATIONS[stationId];
   if (!g || !st || g.illegal && !st.black) return 0;
-  return Math.max(2, Math.round(g.base * k(st, gid) * 1.18));
+  return Math.max(2, Math.round(g.base * k(st, gid) * 1.18 * pm(stationId)));
 }
 // raw crafting materials sell too (a flat price everywhere)
 export const MAT_PRICE = { scrap: 6, dragonScale: 90, emberFang: 260, goldenBone: 4000, voidPearl: 240, hiveChitin: 70, stalkerClaw: 110, choirShard: 200, hollowCore: 180, latticeFragment: 0 };

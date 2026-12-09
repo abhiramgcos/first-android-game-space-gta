@@ -683,6 +683,9 @@ export function createEnemies(ctx) {
     e.score = Math.round(def.score * scoreMul);
     e.credits = Math.round(def.credits * scoreMul);
     e.aggro = !!opts.aggro;
+    e.calm = !!opts.calm;              // Open Reach: wildlife that ignores you until shot or crowded (survey missions)
+    e.role = opts.role || null;        // Open Reach: 'interceptor' | 'jammer' | 'tender' (behaviour overlays in game/orbehave.js)
+    e.dashT = 0; e.dashV = 0;
 
     // ground snapping on surfaces
     if (surface && opts.ground !== false) {
@@ -1764,15 +1767,19 @@ export function createEnemies(ctx) {
       } else if (k === 1 || (frame + e.id) % k === 0) {
         const adt = Math.min(e.aiAcc, 0.1);
         e.aiAcc = 0;
+        const seen = plOK;
+        if (e.calm && !e.aggro) plOK = false;          // calm wildlife: roams as if nobody were here
         think(e, adt, dist);
+        plOK = seen;
         if (!e.alive) continue;
       }
       if (!e.static) {
+        if (e.dashT > 0) { e.dashT -= dt; e.position.addScaledVector(e.fwd, e.dashV * dt); }   // interceptor dash
         integrate(e, dt);
         if (e.nearObs && world && world.collideSphere && e.def.kind === 'air') pushOut(e);
         if (e.segs) updateSegments(e);
       }
-      if (plOK && dist < e.radius + plR + 45) { contact(e); if (!e.alive) continue; }
+      if (plOK && !(e.calm && !e.aggro) && dist < e.radius + plR + 45) { contact(e); if (!e.alive) continue; }
       if (e.bumpT > 0) e.bumpT -= dt;
       if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 7); writeFlash(e); }
       if (e.hp < e.maxHp * 0.35) {
