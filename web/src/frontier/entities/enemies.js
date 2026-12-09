@@ -1723,7 +1723,7 @@ export function createEnemies(ctx) {
     const tanA = ca > 1e-4 ? Math.sqrt(1 - ca * ca) / ca : 1e4;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      if (!e.alive) continue;
+      if (!e.alive || (e.calm && !e.aggro)) continue;          // calm wildlife: never auto-aimed, locked or auto-fired at
       const dx = e.position.x - origin.x, dy = e.position.y - origin.y, dz = e.position.z - origin.z;
       const d2 = dx * dx + dy * dy + dz * dz, lim = maxDist + e.radius;
       if (d2 > lim * lim) continue;

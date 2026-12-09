@@ -276,9 +276,9 @@ async function main() {
   }
   function travelTo(id, direct) {
     if (mode !== 'campaign' || !campaign) return;
-    cruise = null;
     const r = campaign.canTravel(id);
     if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
+    cruise = null; if (state === 'cruise') state = 'play';
     // Open Reach: a job's route can be interrupted on the way (a stand-in for transfer cruise)
     const via = !direct && openReach ? openReach.routeVia(campaign.location, id) : null;
     if (via) id = via;
@@ -911,8 +911,8 @@ async function main() {
       if (ctx.world) ctx.world.update(dt, ctx);
       dir().update(dt, ctx);
       audio.engine(true, player.throttle01 != null ? player.throttle01 : 0.5, !!player.boosting);
-    } else if (state === 'cruise' && cruise) {
-      updateCruise(dt);
+    } else if (state === 'cruise') {
+      if (cruise) updateCruise(dt); else { state = 'play'; fx.hyperspace(0); }
     } else if (state === 'foot') {
       // the pilot walking: an interior freezes the sector outside; on a planet the world keeps living around you
       const a = ctx.astronaut;
@@ -995,7 +995,7 @@ async function main() {
     const playing = state === 'play' || state === 'dying' || state === 'transition';
     S.mode = state === 'play' || state === 'dying' ? ctx.phase : state === 'cruise' ? 'space' : state;
     if (cruise && state === 'cruise') { cruiseObj.from = LOC[cruise.from].name; cruiseObj.to = LOC[cruise.to].name; cruiseObj.k = cruise.t / cruise.dur; cruiseObj.eta = Math.max(0, cruise.dur - cruise.t); cruiseObj.signal = cruise.offer ? cruise.offer.sig.title : ''; S.cruise = cruiseObj; } else S.cruise = null;
-    S.t = ctx.time.now; S.fps = fps; S.quality = QUALITY[qi]; S.perfLines = perfLines(perf.stats);
+    S.t = ctx.time.now; S.fps = fps; S.quality = QUALITY[qi]; S.perfLines = settings.hidePerf ? null : perfLines(perf.stats);
     S.hull = Math.max(0, player.hull || 0); S.maxHull = player.maxHull || 1;
     S.shield = Math.max(0, player.shield || 0); S.maxShield = player.maxShield || 1;
     S.energy = player.energy || 0; S.missiles = player.missiles || 0; S.maxMissiles = player.maxMissiles || 0;
@@ -1060,7 +1060,7 @@ async function main() {
       const th = tanHalf();
       const list = ctx.enemies.list || [];
       for (let i = 0; i < list.length; i++) {
-        const e = list[i]; if (!e.alive && e.alive !== undefined) continue;
+        const e = list[i]; if ((!e.alive && e.alive !== undefined) || (e.calm && !e.aggro)) continue;     // calm wildlife: no enemy brackets
         const dist = e.position.distanceTo(player.position);
         addBlip(e.position, e.isObjective ? 'objective' : 'enemy', range);
         if (dist > 2600 || S.targets.length >= 18) continue;

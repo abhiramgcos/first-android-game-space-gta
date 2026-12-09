@@ -690,7 +690,7 @@ Everything in milestones M1–M7 is playable. Module map: [ARCHITECTURE.md §13.
 | 30 regional missions, 6 major choices | All 30, with choices that branch into different steps and set lasting flags. Every mission was completed by an automated playthrough and spot-checked by hand |
 | 24 repeatable activities | 24 job templates (4 per system) + 3 unlocked by choices + close-approach sprint runs; career ranks 1–5 with trinkets |
 | Maps and moving planets | Orbital clock (24–84 min, active play only), orbit diagram on the map with pins and close approaches, haul pay factor, sprint jobs |
-| Transfer cruise | **Stand-in:** in-system warps can drop you into a signal (pod, cargo, flock, gate course, checkpoint, carrier tender); the Small Favor route reroutes through the Ashen Drift. There is no separate cruise sector (per-body sectors keep the phone budget) |
+| Transfer cruise | Built (6.0): CRUISE on the map flies a 30–90 s leg (longer when the bodies are far apart) with a route bar; signals appear on the way, DROP OUT to deal with one, RESUME CRUISE after. WARP is still there and advances the clock by the same time. The cruise runs in the sector you leave (no extra sector, for the phone budget) |
 | Express routes | Cinder Verge ↔ Drakon's Reach (mission 27), Glasswind ↔ Cradle (mission 30), all routes if ECHO keeps the lanes; ordinary interstellar jumps cost 40 credits per system crossed |
 | Cockpit | Instrument for survey, tow, rescue, escort, race, window, glide and docking; power presets; weapon heat (base pulse ≈ 12 s to vent, 5 s venting) |
 | Docking | Assisted (as before) + manual with lit lanes, closing speed, alignment rings, go-around; Juno's assist callback |
@@ -703,8 +703,8 @@ Everything in milestones M1–M7 is playable. Module map: [ARCHITECTURE.md §13.
 **Differences from the design, on purpose:**
 
 - **Damage scale:** the prototype weapon numbers were not imposed; heat is calibrated to the existing ~70 DPS base so the original campaign stays balanced.
-- **Escorts:** pirates still only target the player in the engine; their attacks on convoy ships are simulated (visible fire, damage over time near a ship).
+- **Escorts** (6.0): pirates really attack convoy ships: each attacker is given a ship as its target and its bolts hit it; shooting an attacker can make it turn on you.
 - **Rover road:** flown as a surface race in hover mode; there is no separate ground vehicle.
-- **Regional gear:** 8 reward items rather than ~18.
+- **Regional gear** (6.0): 18 reward items, three per system, each from a regional mission.
 - **Juno's docking assist** fires in any later session (the plan said "two sessions later").
 - **Express routes** are a fuel saving; there is no separate expedition sector.

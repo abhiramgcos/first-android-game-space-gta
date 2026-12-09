@@ -182,6 +182,7 @@ export function createRunner(env, task, rs) {
     survey: {
       build(st) {
         const c = anchor(st, _v).clone();
+        if (st.creature && env.phase() === 'surface' && st.creature !== 'stalker' && st.creature !== 'leviathan') c.y += st.creature === 'sentinel' ? 38 : 70;   // flyers hover
         if (st.creature) {
           const e = spawnEnemy(st.creature, c, { calm: true, anchor: c.clone(), patrolRadius: st.roam || 140, scale: st.scale || 1, leash: 2000 });
           live.data.target = e;

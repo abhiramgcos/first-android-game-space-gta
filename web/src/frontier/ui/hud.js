@@ -804,6 +804,7 @@ export function createHUD(canvas) {
   function blit(s, px, py, a) { x.globalAlpha = a; x.drawImage(s.c, snap(px), snap(py), s.w, s.h); }
 
   function drawPerf(S) {
+    if (S.perfLines === null) return;                 // hidden (Journal → OPTIONS → HIDE PERF PANEL)
     const lines = S.perfLines, n = lines ? Math.min(lines.length, 6) : 0;
     const s = sp(PERF_KEYS[n], L.perfW, (36 + n * 12) * k, paintPerf);
     blit(s, L.perfX, L.perfY, 1);
