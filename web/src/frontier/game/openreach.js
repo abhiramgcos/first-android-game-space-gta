@@ -142,7 +142,7 @@ export function createOpenReach(ctx, inv, ui) {
       const s = ctx.stats, t = O().clock - rangeStats.t0, shots = (s.shots | 0) - rangeStats.shots, hits = (s.hits | 0) - rangeStats.hits;
       const acc = shots > 0 ? Math.min(1, hits / shots) : 0, vent = ventT - rangeStats.vent;
       const L2 = rangeR && rangeR._live && rangeR._live();
-      const r = { time: +t.toFixed(1), acc: Math.round(acc * 100), vent: +vent.toFixed(1), shipDmg: task.protect && L2 && L2.data ? Math.round(L2.data.damageTaken || 0) : null };
+      const r = { time: +t.toFixed(1), acc: Math.round(acc * 100), vent: +vent.toFixed(1), shipDmg: task.protect ? Math.round(task.lastDamage || 0) : null };
       O().range = O().range || {};
       const prev = O().range[task.ex];
       O().range[task.ex] = r;
