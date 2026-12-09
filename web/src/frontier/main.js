@@ -680,6 +680,7 @@ async function main() {
     if (state === 'cruise' && cruise) { if (cruise.offer) action = { id: 'cruise', label: 'DROP OUT' }; return; }
     if (state === 'play' && cruise && cruise.paused && ctx.phase === 'space' && !dock && !docked && !(openReach && openReach.signalActive)) { action = { id: 'cruise', label: 'RESUME CRUISE' }; return; }
     if (state === 'foot') {
+      const f = ctx.astronaut.focus;
       if (f) action = { id: 'interact', label: f.verb || 'USE', target: f };
       return;
     }
