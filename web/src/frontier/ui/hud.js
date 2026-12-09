@@ -804,6 +804,7 @@ export function createHUD(canvas) {
   function blit(s, px, py, a) { x.globalAlpha = a; x.drawImage(s.c, snap(px), snap(py), s.w, s.h); }
 
   function drawPerf(S) {
+    if (S.perfLines === null) return;                 // hidden (Journal → OPTIONS → HIDE PERF PANEL)
     const lines = S.perfLines, n = lines ? Math.min(lines.length, 6) : 0;
     const s = sp(PERF_KEYS[n], L.perfW, (36 + n * 12) * k, paintPerf);
     blit(s, L.perfX, L.perfY, 1);
@@ -998,6 +999,17 @@ export function createHUD(canvas) {
       }
     }
     x.globalAlpha = 1;
+  }
+  // transfer cruise route bar (Open Reach)
+  function drawCruise(S, t) {
+    const c = S.cruise; if (!c) return;
+    const w = 300 * k, px = W / 2 - w / 2, py = L.tbY + L.tb + 40 * k;
+    x.globalAlpha = 0.78; fill('rgba(4,10,22,0.82)'); x.fillRect(px - 8 * k, py - 14 * k, w + 16 * k, 40 * k);
+    bar(px, py + 6 * k, w, 4 * k, c.k, CYAN);
+    x.globalAlpha = 1; fill('#ffffff'); x.beginPath(); x.arc(px + w * clamp(c.k, 0, 1), py + 8 * k, 4 * k, 0, TAU); x.fill();
+    txt(c.from, px, py - 4 * k, F.tiny, '#cfe6ff', 'left');
+    txt(c.to + '  ·  ' + Math.ceil(c.eta) + ' s', px + w, py - 4 * k, F.tiny, '#cfe6ff', 'right');
+    if (c.signal) txt('SIGNAL: ' + c.signal, W / 2, py + 22 * k, F.tiny, Math.sin(t * 8) > 0 ? '#ffd25a' : '#ffffff', 'center');
   }
   // power preset pill under the top buttons (campaign)
   function drawPower(S) {
@@ -1620,6 +1632,7 @@ export function createHUD(canvas) {
     drawArrows(S);
     drawActions(S, t);
     drawInstrument(S, t);
+    drawCruise(S, t);
     drawPower(S);
     topBtn('cam', L.camX, 'cam');
     topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');

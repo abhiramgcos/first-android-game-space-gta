@@ -684,6 +684,7 @@ export function createEnemies(ctx) {
     e.credits = Math.round(def.credits * scoreMul);
     e.aggro = !!opts.aggro;
     e.calm = !!opts.calm;              // Open Reach: wildlife that ignores you until shot or crowded (survey missions)
+    e.target = opts.target || null;    // Open Reach: attack this instead of the player ({ position, velocity, radius, alive })
     e.role = opts.role || null;        // Open Reach: 'interceptor' | 'jammer' | 'tender' (behaviour overlays in game/orbehave.js)
     e.dashT = 0; e.dashV = 0;
 
@@ -1674,6 +1675,7 @@ export function createEnemies(ctx) {
     if (e.hp <= 0) { kill(e, true, source === 'contact' ? 'contact' : null); return; }
     writeFlash(e);
     e.aggro = true;
+    if (e.target && source === 'player' && Math.random() < 0.35) e.target = null;   // shot by you: it may turn on you
     if (dot) return;
     if (e.type === 'fighter' && e.state !== EVADE && e.state !== BREAK && rnd() < 0.5) startEvade(e, point);
     if (e.type === 'turret' || e.type === 'tank' || e.type === 'stalker') e.losT = 0;
@@ -1721,7 +1723,7 @@ export function createEnemies(ctx) {
     const tanA = ca > 1e-4 ? Math.sqrt(1 - ca * ca) / ca : 1e4;
     for (let i = 0; i < list.length; i++) {
       const e = list[i];
-      if (!e.alive) continue;
+      if (!e.alive || (e.calm && !e.aggro)) continue;          // calm wildlife: never auto-aimed, locked or auto-fired at
       const dx = e.position.x - origin.x, dy = e.position.y - origin.y, dz = e.position.z - origin.z;
       const d2 = dx * dx + dy * dy + dz * dz, lim = maxDist + e.radius;
       if (d2 > lim * lim) continue;
@@ -1769,7 +1771,16 @@ export function createEnemies(ctx) {
         e.aiAcc = 0;
         const seen = plOK;
         if (e.calm && !e.aggro) plOK = false;          // calm wildlife: roams as if nobody were here
-        think(e, adt, dist);
+        const tg = e.target;
+        if (tg && tg.alive && tg.position) {           // Open Reach: pirates attacking a convoy ship see it as "the player"
+          const sPP = PP, sPV = PV, sPl = pl, sR = plR;
+          PP = tg.position; PV = tg.velocity || V_ZERO; pl = tg; plR = tg.radius || 6; plOK = true;
+          think(e, adt, e.position.distanceTo(tg.position));
+          PP = sPP; PV = sPV; pl = sPl; plR = sR;
+        } else {
+          if (tg) e.target = null;
+          think(e, adt, dist);
+        }
         plOK = seen;
         if (!e.alive) continue;
       }
@@ -1779,7 +1790,7 @@ export function createEnemies(ctx) {
         if (e.nearObs && world && world.collideSphere && e.def.kind === 'air') pushOut(e);
         if (e.segs) updateSegments(e);
       }
-      if (plOK && !(e.calm && !e.aggro) && dist < e.radius + plR + 45) { contact(e); if (!e.alive) continue; }
+      if (plOK && !e.target && !(e.calm && !e.aggro) && dist < e.radius + plR + 45) { contact(e); if (!e.alive) continue; }
       if (e.bumpT > 0) e.bumpT -= dt;
       if (e.flash > 0) { e.flash = Math.max(0, e.flash - dt * 7); writeFlash(e); }
       if (e.hp < e.maxHp * 0.35) {

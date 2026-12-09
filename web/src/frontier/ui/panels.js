@@ -199,6 +199,7 @@ export function createPanels(ctx, opts) {
       case 'craft': { const id = camp().craft(v); if (id) { selCat = ITEM[id].cat; } renderHangar(); break; }
       case 'sys': selSys = v; renderMap(); break;
       case 'warp': { const r = camp().canTravel(v); if (r.ok) { closeAll(); opts.onTravel(v); } break; }
+      case 'cruise': { const r = camp().canTravel(v); if (r.ok) { closeAll(); (opts.onCruise || opts.onTravel)(v); } break; }
       case 'yes': case 'no': {
         const f = act === 'yes' ? confirmYes : confirmBack, prev = confirmPrev;
         confirmYes = confirmBack = confirmPrev = null;
@@ -360,7 +361,9 @@ export function createPanels(ctx, opts) {
         (STATIONS[id] ? ' <span class="od-tag" style="background:#ffd24a;color:#000">' + esc(STATIONS[id].name) + '</span>' : '') + '</div><div class="sub">' +
         esc(L.kind === 'belt' ? 'ASTEROID BELT' : L.title.toUpperCase()) + ' · ' + '★'.repeat(L.danger) + '</div></div>' +
         (OR && pins.lead === id ? ' <span class="od-tag" style="background:#ff4fd8;color:#000">LEAD</span>' : '') + (OR && pins.job === id ? ' <span class="od-tag" style="background:#ffc857;color:#000">JOB</span>' : '') +
-        (r.ok ? '<button class="od-btn" data-act="warp" data-v="' + id + '">' + (OR && OR.express(C.location, id) ? 'EXPRESS' : OR && OR.jumpFee(C.location, id) ? 'JUMP ' + OR.jumpFee(C.location, id) : 'WARP') + '</button>'
+        (r.ok ? (OR && LOC[id].sys === LOC[C.location].sys
+          ? '<span style="display:flex;gap:4px"><button class="od-btn" data-act="cruise" data-v="' + id + '">CRUISE ' + OR.cruiseTime(C.location, id) + 's</button><button class="od-btn alt" data-act="warp" data-v="' + id + '">WARP</button></span>'
+          : '<button class="od-btn" data-act="warp" data-v="' + id + '">' + (OR && OR.express(C.location, id) ? 'EXPRESS' : OR && OR.jumpFee(C.location, id) ? 'JUMP ' + OR.jumpFee(C.location, id) : 'WARP') + '</button>')
           : '<span class="od-tag"' + (r.here ? ' style="background:#5fe3ff;color:#02060c"' : '') + '>' + esc(r.here ? 'YOU ARE HERE' : 'LOCKED') + '</span>') +
         '</div><p class="od-p" style="margin:4px 0 0">' + esc(L.desc) + '</p><div class="sub" style="margin-top:3px">' + esc(threats.toUpperCase()) +
         ' · ' + (L.kind === 'belt' ? L.orbit.derelicts : L.orbit.derelicts + L.surface.derelicts) + ' DERELICTS</div>' +
@@ -369,7 +372,7 @@ export function createPanels(ctx, opts) {
     right += '</div>';
     ov.innerHTML = '<div class="od-panel">' + head('GALAXY <span>MAP</span>', [], '') +
       '<div class="od-body"><div class="od-col od-l">' + svg + '<p class="od-p" style="margin-top:6px">You are at <b>' + esc(here.name) + '</b>, ' +
-      esc(SYS[here.sys].name) + '. Tap a star system, then WARP to a planet or belt.' + (target ? ' Mission target: <b style="color:#ff8ae8">' + esc(LOC[target].name) + '</b>.' : '') +
+      esc(SYS[here.sys].name) + '. Tap a star system, then CRUISE to a planet or belt in this system (signals on the way) or WARP straight there (the same time passes).' + (target ? ' Mission target: <b style="color:#ff8ae8">' + esc(LOC[target].name) + '</b>.' : '') +
       '</p></div><div class="od-col od-r">' + right + '</div></div></div>';
   }
 
@@ -448,7 +451,7 @@ export function createPanels(ctx, opts) {
         '<div class="od-need" style="font-size:11px">' + SHIP_UPGRADES.map(u => '<button class="od-btn alt" style="margin:2px" data-act="orgoal" data-v="upgrade:' + u.id + '">' + esc(u.name) + '</button>').join('') +
         OR.careers().map(c => '<button class="od-btn alt" style="margin:2px" data-act="orgoal" data-v="career:' + c.id + '">' + esc(c.name) + ' rank</button>').join('') + '</div>' +
         '<div class="od-h2" style="font-size:11px">OPTIONS</div><div class="act" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
-          [['slowOrbits', 'SLOW ORBITS'], ['relaxed', 'RELAXED TIMERS'], ['easyDock', 'EASY MANUAL DOCKING']].map(([k3, l3]) => '<button class="od-btn' + (ctx.settings && ctx.settings[k3] ? '' : ' alt') + '" data-act="oropt" data-v="' + k3 + '">' + l3 + (ctx.settings && ctx.settings[k3] ? ' ✓' : '') + '</button>').join('') + '</div>' +
+          [['slowOrbits', 'SLOW ORBITS'], ['relaxed', 'RELAXED TIMERS'], ['easyDock', 'EASY MANUAL DOCKING'], ['hidePerf', 'HIDE PERF PANEL']].map(([k3, l3]) => '<button class="od-btn' + (ctx.settings && ctx.settings[k3] ? '' : ' alt') + '" data-act="oropt" data-v="' + k3 + '">' + l3 + (ctx.settings && ctx.settings[k3] ? ' ✓' : '') + '</button>').join('') + '</div>' +
         '<div class="od-h2" style="font-size:11px">PEOPLE</div>' + (OR.people().map(pp => '<div class="od-step">' + esc(pp.name) + ' · <span style="opacity:.7">' + esc(pp.role) + '</span> · ' +
           (pp.rel >= 3 ? 'OWES YOU' : pp.rel >= 2 ? 'TRUSTED' : 'KNOWN') + '</div>').join('') || '<p class="od-p">Nobody yet.</p>');
       right = OR.regions().map(({ r, open, missions }) => '<div class="od-card" style="--c:' + r.color + '"><div class="nm">' + esc(SYS[r.sys].name) + ' · ' + esc(r.title) + '</div>' +

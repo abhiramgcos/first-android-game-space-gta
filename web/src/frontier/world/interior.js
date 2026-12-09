@@ -197,10 +197,33 @@ export function createInterior(ctx, opts) {
       shelf: i => [xs + 1.4 + (i % 4) * 0.8, ze + 0.35, Math.PI, [0.3, 0.22, 0.14], 0.7, 1.3 + Math.floor(i / 4) * 0.5, 0.4]
     };
     for (const f of fx) { const a = (slot[f.at] || slot.counter)(f.i | 0); fixture(a[0], a[1], f, a[2], a[3], a[4], a[5], a[6]); }
+    if (fixed === 'cabin') {
+      lightG.push(tint(new THREE.BoxGeometry(3.4, 0.05, 0.08).translate(xs + 2.6, OY + 1.95, ze + 0.15), 1.8, 1.2, 0.5, 0, R));
+      lightG.push(tint(new THREE.BoxGeometry(1.2, 0.7, 0.05).translate(xe - 0.8, OY + 1.6, ze + 0.25), 0.3, 1.3, 1.8, 0, R));
+      lightG.push(tint(new THREE.BoxGeometry(0.06, 1.1, 1.8).translate(xs + 0.14, OY + 1.7, (zs + ze) / 2), 0.03, 0.05, 0.12, 0, R));
+      for (let k2 = 0; k2 < 10; k2++) lightG.push(tint(new THREE.BoxGeometry(0.05, 0.05, 0.05).translate(xs + 0.1, OY + 1.25 + R() * 0.9, (zs + ze) / 2 - 0.8 + R() * 1.6), 2.4, 2.4, 2.6, 0, R));
+    }
+    const L2 = (w, h, d, x2, y2, z2, r, g, b) => lightG.push(tint(new THREE.BoxGeometry(w, h, d).translate(x2, OY + y2, z2), r, g, b, 0, R));
+    const P2 = (w, h, d, x2, y2, z2, r, g, b) => propG.push(tint(new THREE.BoxGeometry(w, h, d).translate(x2, OY + y2, z2), r, g, b, 0.05, R));
     if (fixed === 'berth') {
-      // observation window: a long glowing pane on the right wall with the star field glow behind it
-      lightG.push(tint(new THREE.BoxGeometry(0.06, 1.6, rm.h * CELL - 1.4).translate(xe - 0.14, OY + 1.7, (zs + ze) / 2 - 0.6), 0.25, 0.45, 0.9, 0, R));
-      for (let k2 = 0; k2 < 14; k2++) lightG.push(tint(new THREE.BoxGeometry(0.05, 0.06, 0.06).translate(xe - 0.1, OY + 1.0 + R() * 1.4, zs - 0.8 - R() * (rm.h * CELL - 2.2)), 2.4, 2.4, 2.6, 0, R));
+      const zm = (zs + ze) / 2;
+      // the counter: a lit top edge and a sign above it
+      L2(4.3, 0.06, 0.08, mx, 1.12, ze + 1.72, 0.4, 1.8, 2.4);
+      L2(3.6, 0.55, 0.06, mx, 2.75, ze + 0.2, 1.6, 1.15, 0.35);
+      L2(3.8, 0.05, 0.05, mx, 2.45, ze + 0.2, 0.4, 1.8, 2.4);
+      // job board: a glowing panel with listing lines
+      L2(0.05, 1.5, 2.3, xs + 0.4, 1.55, zm, 0.12, 0.3, 0.45);
+      for (let k2 = 0; k2 < 6; k2++) L2(0.06, 0.07, 1.4 + (k2 % 3) * 0.25, xs + 0.38, 1.0 + k2 * 0.22, zm - 0.2, 1.4, 1.2, 0.4);
+      // observation window: deep glass, stars, and the planet's curve
+      const wz = zm - 0.6, wl = rm.h * CELL - 1.4;
+      L2(0.06, 2.2, wl, xe - 0.14, 1.65, wz, 0.03, 0.05, 0.12);
+      for (let k2 = 0; k2 < 26; k2++) L2(0.05, 0.05, 0.05, xe - 0.1, 0.75 + R() * 1.8, wz - wl / 2 + 0.2 + R() * (wl - 0.4), 2.4, 2.4, 2.6);
+      for (let k2 = 0; k2 < 14; k2++) { const a2 = -0.9 + k2 * 0.13; L2(0.05, 0.14, 0.5, xe - 0.1, 0.55 + Math.cos(a2) * 0.6, wz + Math.sin(a2) * 3.2, 1.6, 0.6, 0.25); }
+      P2(0.3, 0.25, wl + 0.3, xe - 0.2, 0.62, wz, 0.25, 0.28, 0.34);
+      P2(0.3, 0.25, wl + 0.3, xe - 0.2, 2.82, wz, 0.25, 0.28, 0.34);
+      // floor guide stripes from the airlock to the counter, and the door to your ship framed in gold
+      for (let k2 = 0; k2 < 9; k2++) L2(0.12, 0.02, 0.8, mx - 0.8, 0.02, zs + 8 - k2 * 1.5, 0.3, 1.4, 0.8);
+      L2(0.08, 2.7, 0.08, xe - 0.4, 1.35, zm + 1.2, 1.8, 1.3, 0.4); L2(0.08, 2.7, 0.08, xe - 0.4, 1.35, zm + 3.2, 1.8, 1.3, 0.4); L2(0.08, 0.08, 2.0, xe - 0.4, 2.7, zm + 2.2, 1.8, 1.3, 0.4);
       // benches
       for (let k2 = 0; k2 < 2; k2++) { const g = new THREE.BoxGeometry(2.2, 0.5, 0.7); g.translate(mx - 2 + k2 * 4, OY + 0.25, (zs + ze) / 2 + 0.6); propG.push(tint(g, 0.35, 0.22, 0.12, 0.05, R)); boxes.push([mx - 3.1 + k2 * 4, mx - 0.9 + k2 * 4, (zs + ze) / 2 + 0.25, (zs + ze) / 2 + 0.95]); }
     }
