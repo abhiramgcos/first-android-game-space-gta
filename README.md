@@ -20,21 +20,39 @@ The app is smoother and full screen, and Frontier, Voyage and Classic work offli
 | Mode | What it is |
 |---|---|
 | **Arena** | Online deathmatch, up to 8 pilots per room. **PvP** rooms are players only. **VS BOTS** rooms are filled with AI pilots run by the server, who make way as friends join. Quick match, or create a room and share its 4-letter code. First to 10 kills or 5 minutes wins. |
-| **Frontier** | Space combat and exploration in two flavours. **Story campaign** (*The Golden Wyrm*): 6 star systems with 24 planets and 6 asteroid belts, warp travel from a galaxy map, abandoned ships to salvage, monsters (dragons, void leviathans, swarms, stalkers, crystal sentinels), 200 upgrades in 20 categories fitted in a hangar, and a Workshop that forges mythic gear such as the Hyper Booster from the Golden Dragon Bone of planet L4332. **Endless run**: the classic sector-by-sector fight with upgrade cards. |
+| **Frontier** | Space combat and exploration in two flavours. **Story campaign** (*The Golden Wyrm*): fly your own ship through 6 star systems, trade at stations, board abandoned ships and walk planets on foot, fight the Red Corsair pirates and hunt the dragons of L4332 (see below). **Endless run**: the classic sector-by-sector fight with upgrade cards. |
 | **Voyage** | First-person run through the solar system: asteroid belts, planetary rings, comets, gravity wells. |
 | **Classic** | The original: one tap to switch orbits around a star, dodge rocks, grab gems. |
 
-**Controls (touch):** steer with your left thumb (or tilt), hold **FIRE**, lock on and tap **MISSILE**, **BOOST** and **BRAKE** on the right. Auto-fire and tilt steering are in the Frontier menu. With a keyboard: WASD or arrows steer, Space fires, E missile, Shift boost, X brake, Q jump, C camera, P pause (campaign: G galaxy map, H hangar).
+**Controls (touch):** steer with your left thumb (or tilt), hold **FIRE**, lock on and tap **MISSILE**, **BOOST** and **BRAKE** on the right (in the campaign they are **THRUST** and **SLOW**). Auto-fire and tilt steering are in the Frontier menu. With a keyboard: WASD or arrows steer, Space fires, E missile, Shift boost, X brake, Q jump, C camera, P pause. A gamepad works too.
 
 ### The story campaign
 
-The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI found in a dead beacon, the Red Corsair pirates, and the dragons of L4332, whose golden bones can punch a ship through the Veil. You fly with a throttle from the cockpit, dock at trading stations to sell cargo and upgrade the ship, board derelicts and walk their decks in your suit, and land on planets to explore them on foot. Progress, gear and credits are saved on the device. If your ship is destroyed you respawn in orbit and keep your gear.
+The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI found in a dead beacon, the Red Corsair pirates, and the dragons of L4332, whose golden bones can punch a ship through the Veil. Progress, gear, cargo and credits are saved on the device.
+
+**What's in it**
+
+- **Your own ship:** a throttle instead of an always-on engine. It holds the speed you set, stops, reverses and has an afterburner. You fly from the cockpit by default.
+- **24 planets and 6 asteroid belts** in 6 star systems, with warp travel from a galaxy map.
+- **Trading stations,** one per system, including a pirate Black Market. Dock (an automatic docking flight from the cockpit), sell the cargo you find (9 goods, different prices at each station), buy and sell gear, repair, and buy permanent ship upgrades: hull, shields, engine, weapons, missiles, cargo bay, reactor.
+- **Abandoned ships to explore:** salvage small wrecks by flying close; board big ones and walk their decks in first person, with a suit, oxygen, a helmet light and lockers and crates to search.
+- **Planets on foot:** land anywhere on the surface, step out, and walk to supply caches and crashed ships.
+- **Red Corsair pirates:** fighters, gunships, carriers, hover tanks and fortified camps, carrying stolen cargo. The final boss is their flagship, the *Iron Crown*.
+- **Monsters and special drops:** dragons, void leviathans, swarms, stalkers and crystal sentinels. The drakes of planet L4332 drop the Golden Dragon Bone for the Hyper Booster.
+- **200 upgrades in 20 categories,** fitted in a hangar, and a Workshop that forges mythic gear.
+
+**How to play, in short**
+
+1. Fly with **THRUST** and **SLOW**; fight with **FIRE** and **MISSILE**. Follow the mission marker, and open the **MAP** to warp between planets.
+2. When a **USE** pill appears, tap it: **DOCK** at a station, **BOARD** a big wreck, **LAND** on a planet, **EXIT SHIP** to walk. Keyboard: F.
+3. On foot: left thumb walks, drag the right side to look, **USE** searches and **JUMP** jumps. Watch your oxygen and get back to the ship in time.
+4. Sell cargo at stations, upgrade the ship in the **SHIPYARD**, and fit gear in the **HANGAR** (keyboard: G map, H hangar).
+
+**Full guide:** [docs/HOW_TO_PLAY.md](docs/HOW_TO_PLAY.md), with every control, the stations and what they buy, ship upgrades, boarding, oxygen and tips.
 
 - [docs/STORY.md](docs/STORY.md): the story, cast and chapters
 - [docs/GALAXY.md](docs/GALAXY.md): all 24 planets and 6 asteroid belts
 - [docs/UPGRADES.md](docs/UPGRADES.md): all 200 upgrades, materials, monster drops and Workshop recipes
-
-Tap **DOCK**, **BOARD**, **LAND** and **EXIT SHIP** when they appear. On foot: left thumb walks, drag the right side to look, **USE** searches. Fit loot in the **HANGAR** (one item per category). Forge mythic gear in the **WORKSHOP**, and travel from the **MAP**.
 
 ### Power-ups
 
