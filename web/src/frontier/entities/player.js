@@ -230,12 +230,23 @@ export function createPlayer(ctx) {
     update, setMode, placeAt, damage, applyPickup, applyUpgrade, setVisible, reset, setGear,
     gearName: '',                              // name of the fitted cannon (campaign), shown as the weapon name
     throttleMode: false, throttle: 0.5,        // campaign: manual throttle (−0.3 reverse … 1 full), see manualThrottle()
-    parked: false                              // campaign: docked / landed with the engines off
+    parked: false,                             // campaign: docked / landed with the engines off
+    // Open Reach: primary weapon heat (0..100; at 100 the guns vent down to 40) and the cockpit power preset
+    heatOn: false, heat: 0, venting: false, preset: 0,
+    setPreset(i) { api.preset = ((i | 0) % PRESETS.length + PRESETS.length) % PRESETS.length; recomputeStats(); }
   };
 
   function sfx(name) { const a = C.audio; if (a && a.play) a.play(name); }
 
   // ================= stats & upgrades =================
+  // cockpit power presets: balanced, acceleration, weapon cooling, shield recovery
+  const PRESETS = [
+    { id: 'BAL' },
+    { id: 'ACC', cruise: 1.15, boost: 1.12, turn: 1.06, cool: 0.8 },
+    { id: 'GUN', cool: 1.7, dmg: 0.92 },
+    { id: 'SHD', sregen: 1.7, sdelay: -0.6, dmg: 0.92 }
+  ];
+  api.PRESETS = PRESETS;
   const lv = id => upgrades[id] | 0;
   const NOGEAR = {};
   function recomputeStats() {
@@ -273,6 +284,17 @@ export function createPlayer(ctx) {
     stats.hoverK = Math.max(0.5, 1 + n('hover'));
     stats.hazardResist = clamp(n('hazard'), 0, 1);
     stats.boltColor = C && C.gear && C.gear.boltColor ? C.gear.boltColor : null;
+    // heat per second of continuous fire (heavier and multi-barrel guns run hotter) and cooling per second
+    stats.heatRate = 20 * Math.sqrt(Math.max(0.2, stats.damage / BASE.damage)) * (stats.twin >= 2 ? 1.35 : stats.twin === 1 ? 1.2 : 1) * (1 + 0.25 * stats.spread);
+    stats.cool = 12 * Math.max(0.5, 1 + 0.5 * n('eregen'));
+    const pr = PRESETS[api.preset || 0] || PRESETS[0];
+    if (pr.cruise) stats.cruise *= pr.cruise;
+    if (pr.boost) stats.boostSpeed *= pr.boost;
+    if (pr.turn) stats.turnRate *= pr.turn;
+    if (pr.dmg) stats.damage *= pr.dmg;
+    if (pr.cool) stats.cool *= pr.cool;
+    if (pr.sregen) stats.shieldRegen *= pr.sregen;
+    if (pr.sdelay) stats.shieldRegenDelay = Math.max(0.3, stats.shieldRegenDelay + pr.sdelay);
     api.maxHull = stats.maxHull; api.maxShield = stats.maxShield; api.maxMissiles = stats.maxMissiles;
   }
   // campaign: apply the fitted gear (null = none). Hull / shield / missiles keep their fill fraction.
@@ -724,6 +746,11 @@ export function createPlayer(ctx) {
       }
     }
     fireCd += 1 / (s.fireRate * (api.pw.overdrive > 0 ? 2 : 1));
+    if (C.stats) C.stats.shots = (C.stats.shots | 0) + 1 + (s.twin >= 1 ? 1 : 0);
+    if (api.heatOn) {
+      api.heat += s.heatRate / s.fireRate;
+      if (api.heat >= 100) { api.heat = 100; api.venting = true; sfx('alarm'); }
+    }
     sfx('laser');
   }
   function launchMissile(W) {
@@ -771,6 +798,10 @@ export function createPlayer(ctx) {
     if (!aimed) { tgt = null; _aim.copy(position).addScaledVector(_f, CONVERGE); }
     api.aimTarget = tgt; api.aimPoint.copy(_aim);
     // trigger: FIRE held, or auto-fire with an enemy inside 6° / 700
+    if (api.heatOn) {
+      api.heat = Math.max(0, api.heat - stats.cool * dt);
+      if (api.venting && api.heat <= 40) api.venting = false;
+    }
     let trigger = !!inp.fire;
     if (!trigger && query && fireCd <= 0 && C.settings && C.settings.autoFire) {
       const a = tgt && inCone(tgt, COS_AUTO, AUTO_RANGE) ? tgt : E.nearestInCone(position, _f, COS_AUTO, AUTO_RANGE);
@@ -784,7 +815,7 @@ export function createPlayer(ctx) {
         _d.subVectors(_aim, _mz); if (_d.lengthSq() < 1e-6) _d.copy(_f); _d.normalize();
         P.laser(dt, _mz, _d, api.pw.damage > 0 ? 2 : 1);
       } else P.laser(dt, null);
-    } else if (trigger && fireCd <= 0 && W && W.fireBolt) shoot(W, tgt, effSpeed);
+    } else if (trigger && fireCd <= 0 && W && W.fireBolt && !(api.heatOn && api.venting)) shoot(W, tgt, effSpeed);
     if (inp.missile && missileCd <= 0) launchMissile(W);
   }
 
@@ -919,6 +950,7 @@ export function createPlayer(ctx) {
   }
   function setVisible(v) { visibleWanted = !!v; object.visible = visibleWanted && api.alive; }
   function reset() {
+    api.heat = 0; api.venting = false;
     for (const k in upgrades) delete upgrades[k];
     for (const k in api.pw) api.pw[k] = 0;
     recomputeStats();

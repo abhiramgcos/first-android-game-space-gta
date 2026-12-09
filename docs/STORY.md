@@ -139,3 +139,20 @@ There are **200 upgrades in 20 categories** (10 per category, from Common to Myt
 Cannons · Ammo Cores · Missile Racks · Warheads · Shield Generators · Armor Plating · Engines · Boosters · Reactors · Targeting Computers · Sensor Arrays · Tractor Beams · Repair Systems · Countermeasures · Drone Bays · Atmospheric Kits · Cargo Modules · Hull Frames · Relics · Afterburner Mods.
 
 Upgrades change your stats (damage, fire rate, shields, speed and so on) and many add an ability: burning or freezing shots, chain lightning, piercing rails, explosive bolts, lifesteal, dodging, thorns, missile clusters, companion drones, ramming boosts, or a phoenix rebirth. The full list is in [UPGRADES.md](UPGRADES.md).
+
+---
+
+## The Open Reach: six regional stories
+
+Thirty more missions, five per system, played alongside the main story (the Cradle's after the ending). Each has a named person, a physical problem, several ways through, and one decision that changes the system. Design and details: [OPEN_REACH.md](OPEN_REACH.md).
+
+| System | Story | Opens after | The decision |
+|---|---|---|---|
+| Cinder Verge | **The Missing Shift**: a freighter docks with full holds and empty bunks; the night shift from Hask was sold to the Corsairs, and some of them escaped | 5. Brann's Workshop | Publish the miners' route to the Guild, or keep it quiet |
+| Tidewell | **The Moving Harbor**: a storm tore Ward Seven, a hospital, off its mooring | 9. The Marshal's Price | Settle the ward in a lagoon, or send it sailing a circuit |
+| Drakon's Reach | **The Last Brood**: Aurelion's hatchlings answer a poachers' fake of her call | 13. The Golden Matriarch | A sanctuary on Scorchmere, or a migration corridor |
+| Glasswind | **The Unsent Letters**: the Choir kept 300 years of undelivered mail | 18. Frozen Archive | Deliver the letters by hand, or publish the archive (and Vael's order to the Warden) |
+| Corsair Expanse | **Colours Down**: Corsair crews want out now the Queen is dead | 21. The Null Beast | Ironreach as a free port, or Guild amnesty |
+| The Cradle | **The First Lane**: everyone wants the relit lane at once; Ilsa Varn's fate on Aurum | 24. Relight the Lattice | ECHO keeps the lanes, or stays aboard |
+
+New cast: **Juno Pike** (recovery tug *Small Favor*), **Lamplighter** (Guild dispatch), **Sefa Mbeki** (Hask night shift), **Dr. Ines Halloran** (Ward Seven), **Pim Arkady** (power skiff), **Kett Varo** (drake handler and former poacher), **Asha Linde** (Veil-runner), **Wren Calder** (Corsair pilot who wants out), **Captain Odile Marsh** (liner *Long Way Round*).

@@ -20,7 +20,18 @@ export const SPEAKERS = {
   REYES: { name: 'MARSHAL REYES', color: '#6dff9a', tag: 'MR' },
   VARN: { name: 'ILSA VARN · LOG', color: '#e0c080', tag: 'IV' },
   AURELION: { name: 'AURELION', color: '#ffd24a', tag: 'AU' },
-  HOLLOW: { name: 'THE CORSAIR KING', color: '#ff4a5a', tag: 'CK' }
+  HOLLOW: { name: 'THE CORSAIR KING', color: '#ff4a5a', tag: 'CK' },
+  // Open Reach (game/openreach.js)
+  JUNO: { name: 'JUNO PIKE · SMALL FAVOR', color: '#ffc857', tag: 'JP' },
+  LAMP: { name: 'LAMPLIGHTER · GUILD DISPATCH', color: '#9fd8ff', tag: 'LD' },
+  HASK: { name: 'HASK DEEP MINE', color: '#c8d8e8', tag: 'HM' },
+  SEFA: { name: 'SEFA MBEKI · HASK NIGHT SHIFT', color: '#ffb347', tag: 'SM' },
+  INES: { name: 'DR. INES HALLORAN · WARD SEVEN', color: '#ff8a8a', tag: 'IH' },
+  PIM: { name: 'PIM ARKADY · POWER SKIFF', color: '#8ad8ff', tag: 'PA' },
+  KETT: { name: 'KETT VARO · DRAKE HANDLER', color: '#ff7a4a', tag: 'KV' },
+  ASHA: { name: 'ASHA LINDE · VEIL-RUNNER', color: '#c79dff', tag: 'AL' },
+  WREN: { name: 'WREN CALDER · SECOND THOUGHTS', color: '#ff6a7a', tag: 'WC' },
+  MARSH: { name: 'CAPT. ODILE MARSH · LONG WAY ROUND', color: '#a0e8ff', tag: 'OM' }
 };
 
 export const CHAPTERS = [

@@ -30,7 +30,7 @@ export function createAstronaut(ctx) {
     onGround = false;
     const cam = ctx.camera;
     if (cam && !lamp.parent) { cam.add(lamp); cam.add(lampTarget); }
-    lamp.intensity = e.kind === 'interior' ? 70 : 12;
+    lamp.intensity = e.fixed ? 0 : e.kind === 'interior' ? 70 : 12;          // pressurised, lit rooms (berth, cabin): helmet lamp off
   }
   function leave() {
     A.active = false; env = null; A.env = null; A.focus = null;

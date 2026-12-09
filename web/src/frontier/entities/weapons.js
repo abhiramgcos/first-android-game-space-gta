@@ -371,7 +371,7 @@ export function createWeapons(ctx) {
       const rad = 0.35 * bSize[s];
 
       // entities
-      let kind = 0, hitT = Infinity, hitE = null, hitM = -1;      // kind: 1 enemy, 2 player, 3 world, 4 enemy missile, 5 enemy orb
+      let kind = 0, hitT = Infinity, hitE = null, hitM = -1;      // kind: 1 enemy, 2 player, 3 world, 4 enemy missile, 5 enemy orb, 6 ctx.shootables
       if (bPlayer[s] === 1) {
         if (elist) {
           for (let j = 0; j < elist.length; j++) {
@@ -402,6 +402,16 @@ export function createWeapons(ctx) {
           if (segPointDist2(P0, P1, PM) <= r * r) {
             const t = segEntry(P0, P1, PM, r);
             if (t < hitT) { hitT = t; hitM = o; hitE = null; kind = 5; }
+          }
+        }
+        const sh = c.shootables;                     // [{ position, radius, alive, hit(dmg, point) }]
+        if (sh) for (let j = 0; j < sh.length; j++) {
+          const o = sh[j];
+          if (!o.alive) continue;
+          const r = o.radius + rad;
+          if (segPointDist2(P0, P1, o.position) <= r * r) {
+            const t = segEntry(P0, P1, o.position, r);
+            if (t < hitT) { hitT = t; hitE = o; hitM = -1; kind = 6; }
           }
         }
       } else if (pAlive) {
@@ -449,6 +459,7 @@ export function createWeapons(ctx) {
             if (_n.lengthSq() < 1e-8) _n.set(-bVel[i3], -bVel[i3 + 1], -bVel[i3 + 2]);
             _n.normalize();
             const dmg = c.gear ? c.gear.onBoltHit(hitE, bDmg[s], _hp) : bDmg[s];   // crits, burn, freeze, chain, splash, lifesteal
+            if (bPlayer[s] === 1 && c.stats) c.stats.hits = (c.stats.hits | 0) + 1;
             if (enemies.damage) enemies.damage(hitE, dmg, _hp, 'player');
             if (fx && fx.sparks) fx.sparks(_hp, _n, spark, 5);
             if (hitSfxCd <= 0 && c.audio) { c.audio.play('hit'); hitSfxCd = 0.06; }
@@ -462,6 +473,12 @@ export function createWeapons(ctx) {
             if (ow && ow.position) _o.copy(ow.position);
             else _o.set(P1.x - bVel[i3] * 0.5, P1.y - bVel[i3 + 1] * 0.5, P1.z - bVel[i3 + 2] * 0.5);
             if (player.damage) player.damage(bDmg[s], _o, ow);
+          } else if (kind === 6) {
+            // a mission part that can be shot (Open Reach: the Small Favor's release coupling)
+            hitE.hit(bDmg[s], _hp);
+            if (c.stats) c.stats.hits = (c.stats.hits | 0) + 1;
+            if (fx && fx.sparks) fx.sparks(_hp, null, spark, 6);
+            if (hitSfxCd <= 0 && c.audio) { c.audio.play('hit', { pitch: 1.5 }); hitSfxCd = 0.06; }
           } else if (kind === 5) {
             // orb shot down: flag it (released on its own turn, so the active list is never edited mid-loop)
             bKill[hitM] = 1; boltPool.hide(hitM);

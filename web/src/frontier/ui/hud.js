@@ -29,7 +29,7 @@ const TOGGLE_LABELS = ['TILT STEERING', 'INVERT Y', 'AUTO-FIRE'];
 const TOGGLE_DESC = ['Steer by tilting the phone', 'Stick up points the nose down', 'Fires when an enemy is in your sights'];
 const PRESS_IDS = ['fire', 'missile', 'boost', 'brake', 'jump', 'cam', 'pause', 'mute', 'start', 'toggleTilt',
   'toggleInvert', 'toggleAutoFire', 'home', 'resume', 'retry', 'upgrade0', 'upgrade1', 'upgrade2',
-  'campaign', 'newCampaign', 'map', 'hangar', 'respawn', 'use'];
+  'campaign', 'newCampaign', 'map', 'hangar', 'respawn', 'use', 'pwr'];
 const FACES = ['fire', 'fireA', 'boost', 'missile', 'missileE', 'brake', 'jump', 'cam', 'mute', 'muted', 'pause', 'map', 'hangar'];
 const FACEKEY = {};
 for (let i = 0; i < FACES.length; i++) FACEKEY[FACES[i]] = ['f:' + FACES[i] + ':0', 'f:' + FACES[i] + ':1'];
@@ -876,6 +876,12 @@ export function createHUD(canvas) {
     const sc = S.showControls || DEF_SC, st = S.settings || DEF_SET;
     if (pressed.fire > 0) glow(CYAN, L.fx, L.fy, L.fr * 3, 0.8);
     actBtn('fire', st.autoFire ? 'fireA' : 'fire', L.fx, L.fy, L.fr, pressed.fire > 0);
+    if (S.heat != null && S.heat > 0.01) {                 // Open Reach: primary heat (red while venting)
+      x.globalAlpha = 0.95; lw(4 * k); strk(S.venting ? (Math.sin(t * 16) > 0 ? '#ff4a5a' : '#ffb0a0') : S.heat > 0.75 ? '#ff7a4a' : '#ffd25a');
+      x.beginPath(); x.arc(L.fx, L.fy, L.fr + 6 * k, Math.PI * 0.75, Math.PI * 0.75 + Math.PI * 1.5 * clamp(S.heat, 0, 1)); x.stroke();
+      if (S.venting) T(ST.tag, 'VENTING', L.fx, L.fy - L.fr - 14 * k, 0.5, 1);
+      x.globalAlpha = 1;
+    }
     // BOOST + energy ring
     const e = clamp(S.energy || 0, 0, 1);
     const boosting = S.boosting !== undefined ? !!S.boosting : (pressed.boost > 0 && e > 0.02);
@@ -908,10 +914,96 @@ export function createHUD(canvas) {
     else if (sc.brake) actBtn('brake', bf, L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
     // campaign context action (DOCK / BOARD / LAND / LAUNCH / EXIT …): a pill above the thumb cluster
     if (S.useLabel) {
-      const w = 132 * k, h = 38 * k, ux = L.fx + L.fr - w, uy = L.sit.y - L.sr - h - 16 * k;
+      const topY = sc.brake && sc.jump && L.sit2 ? Math.min(L.sit.y, L.sit2.y) : L.sit.y;           // above whichever situational button is highest
+      const w = Math.max(132, 34 + S.useLabel.length * 10.5) * k, h = 38 * k, ux = L.fx + L.fr - w, uy = Math.max(L.tbY + L.tb + 34 * k, topY - L.sr - h - 16 * k);
       glow(CYAN, ux + w / 2, uy + h / 2, w * 1.3, 0.35 + 0.2 * Math.sin(t * 5));
       rectBtn('use', ux, uy, w, h, S.useLabel, 1, 1, true);
     }
+  }
+  // ---- Open Reach cockpit instrument: one small panel that changes with what you are doing ----
+  function bar(px, py, w, h, f, col) {
+    x.globalAlpha = 0.85; fill('rgba(255,255,255,0.14)'); x.fillRect(px, py, w, h);
+    x.globalAlpha = 1; fill(col); x.fillRect(px, py, w * clamp(f || 0, 0, 1), h);
+  }
+  function drawInstrument(S, t) {
+    const I = S.instrument;
+    if (!I) return;
+    // above the dash and clear of the radar
+    const w = 236 * k, h = 50 * k, px = W / 2 - w / 2, py = Math.min(H * 0.69, L.wY - h - 10 * k, L.radCy - L.radR - h - 6 * k);
+    x.globalAlpha = 0.78; fill('rgba(4,10,22,0.82)'); x.fillRect(px, py, w, h);
+    x.globalAlpha = 1; fill(CYAN); x.fillRect(px, py, 3 * k, h);
+    const tx = px + 12 * k, ty = py + 13 * k, bw = w - 24 * k;
+    switch (I.kind) {
+      case 'survey': {
+        T(ST.tag, 'SURVEY · ' + (I.label || ''), tx, ty, 0, 1);
+        // waveform: amplitude follows signal strength, so the survey reads with the sound off
+        x.globalAlpha = 0.9; lw(1.6 * k); strk(I.strength > 0.95 ? '#6dff9a' : '#9fd8ff'); x.beginPath();
+        for (let i = 0; i <= 40; i++) { const xx = tx + bw * i / 40, yy = py + 28 * k + Math.sin(i * 0.8 + t * 9) * 7 * k * clamp(I.strength, 0.08, 1) * (0.6 + 0.4 * Math.sin(i * 0.31 + t * 3)); if (i) x.lineTo(xx, yy); else x.moveTo(xx, yy); }
+        x.stroke();
+        bar(tx, py + 40 * k, bw, 4 * k, I.progress, '#6dff9a');
+        break;
+      }
+      case 'tow': {
+        txt('TOW · ' + I.dist + ' m TO ZONE', tx, ty, F.tiny, GOLD, 'left');
+        bar(tx, py + 24 * k, bw * 0.62, 6 * k, I.tension, I.tension > 0.8 ? '#ff7a4a' : '#ffd25a');
+        T(ST.label, 'CABLE', tx, py + 38 * k, 0, 0.8);
+        // swing arrow: which way the load will swing
+        const ax = tx + bw * 0.82, ay = py + 30 * k, d = clamp(I.swing, -1, 1);
+        lw(3 * k); strk(Math.abs(d) > 0.6 ? '#ff7a4a' : '#9fd8ff'); x.beginPath(); x.moveTo(ax - 18 * k, ay); x.lineTo(ax + 18 * k, ay); x.stroke();
+        fill('#ffffff'); x.beginPath(); x.arc(ax + d * 18 * k, ay, 4.5 * k, 0, TAU); x.fill();
+        break;
+      }
+      case 'rescue': {
+        T(ST.tag, 'RESCUE · ABOARD ' + I.aboard + '/' + I.of, tx, ty, 0, 1);
+        bar(tx, py + 26 * k, bw, 6 * k, 1 - I.shake, I.shake > 0.6 ? '#ff7a4a' : '#6dff9a');
+        T(ST.label, I.shake > 0.6 ? 'CABIN SHAKING: GENTLER' : 'CABIN STEADY', tx, py + 41 * k, 0, 0.85);
+        break;
+      }
+      case 'escort': {
+        T(ST.tag, 'ESCORT' + (I.jammed ? ' · JAMMED' : ''), tx, ty, 0, 1);
+        const n = I.ships.length, gw = (bw - (n - 1) * 6 * k) / Math.max(1, n);
+        for (let i = 0; i < n; i++) bar(tx + i * (gw + 6 * k), py + 26 * k, gw, 8 * k, I.ships[i], I.ships[i] > 0.4 ? '#ffc857' : '#ff4a5a');
+        break;
+      }
+      case 'race': {
+        T(ST.tag, 'GATE ' + Math.min(I.gate + 1, I.of) + '/' + I.of + (I.par ? '  ·  PAR ' + I.par + ' s' : ''), tx, ty, 0, 1);
+        txt(I.time.toFixed(1) + ' s', tx, py + 34 * k, F.btnNum, I.par && I.time > I.par ? '#ff9a3c' : '#ffffff', 'left');
+        break;
+      }
+      case 'window': {
+        T(ST.tag, I.open ? 'OPEN · GO NOW' : 'SHUT · WAIT', tx, ty, 0, 1);
+        bar(tx, py + 26 * k, bw, 8 * k, clamp(I.left / 15, 0, 1), I.open ? '#6dff9a' : '#ff9a3c');
+        txt(istr(Math.ceil(I.left)) + ' s', tx + bw, py + 42 * k, F.tiny, '#ffffff', 'right');
+        break;
+      }
+      case 'glide': {
+        T(ST.tag, (I.engine ? 'ENGINE ON: CUT THROTTLE' : 'ENGINE OFF') + (I.lift ? ' · LIFT' : ''), tx, ty, 0, 1);
+        bar(tx, py + 26 * k, bw, 6 * k, I.progress, I.near ? '#6dff9a' : '#9fd8ff');
+        T(ST.label, I.near ? 'BESIDE IT' : 'FLY CLOSER', tx, py + 41 * k, 0, 0.85);
+        break;
+      }
+      case 'dock': {
+        txt('MANUAL DOCKING · ' + Math.round(I.dist) + ' m', tx, ty, F.tiny, GOLD, 'left');
+        const cs = I.closing, ok = cs < 10;
+        txt('CLOSING ' + cs.toFixed(1) + ' m/s', tx, py + 32 * k, F.tiny, ok ? '#6dff9a' : '#ff9a3c', 'left');
+        bar(tx + bw * 0.55, py + 26 * k, bw * 0.45, 6 * k, I.align, I.align > 0.85 ? '#6dff9a' : '#ffd25a');
+        T(ST.label, 'ALIGN', tx + bw * 0.55, py + 41 * k, 0, 0.85);
+        // alignment rings around the reticle
+        const r0 = 26 * k, off = (1 - I.align) * 30 * k;
+        x.globalAlpha = 0.8; lw(2 * k); strk(I.align > 0.85 ? '#6dff9a' : '#ffd25a');
+        x.beginPath(); x.arc(W / 2, H / 2, r0, 0, TAU); x.stroke();
+        x.beginPath(); x.arc(W / 2 + off * Math.cos(t), H / 2 + off * Math.sin(t), r0 * 0.6, 0, TAU); x.stroke();
+        x.globalAlpha = 1;
+        break;
+      }
+    }
+    x.globalAlpha = 1;
+  }
+  // power preset pill under the top buttons (campaign)
+  function drawPower(S) {
+    if (!campaignMode || S.preset == null) return;
+    const w = L.tb * 2 + 7 * k, h = 22 * k, px = L.hangarX, py = L.tbY + L.tb + 6 * k;
+    rectBtn('pwr', px, py, w, h, 'PWR · ' + (S.presetName || 'BAL'), 0, 1, true);
   }
   // manual throttle gauge next to THRUST: −30 % (reverse) … 100 %, a tick at zero
   function drawThrottle(S, bx, by) {
@@ -1015,7 +1107,7 @@ export function createHUD(canvas) {
       }
     }
     if (rd && rd.range !== rangeN) { rangeN = rd.range; rangeS = dstr(rd.range); }
-    if (rangeS) T(ST.tiny, rangeS, cx, cy + R - 11 * k, 0.5, 0.85);
+    if (rangeS) T(ST.label, rangeS, cx, cy + R - 11 * k, 0.5, 0.85);
   }
 
   function bracketH(g) { return clamp((g.size || 10) + 4 * k, 10 * k, 120 * k); }
@@ -1458,7 +1550,7 @@ export function createHUD(canvas) {
       if (o.dist < 650 || o.story || o.salvaging) {         // far wrecks: just the hexagon (labels would pile up)
         T(pwStyle(c), o.label, o.x, o.y - r - 9 * k, 0.5, a);
         if (o.salvaging) T(ST.locked, 'SALVAGING ' + istr(o.progress * 100) + '%', o.x, o.y + r + 13 * k, 0.5, 1);
-        else T(ST.tiny, dstr(o.dist), o.x, o.y + r + 10 * k, 0.5, a * 0.9);
+        else T(ST.label, dstr(o.dist), o.x, o.y + r + 10 * k, 0.5, a * 0.9);
       }
     }
   }
@@ -1482,7 +1574,7 @@ export function createHUD(canvas) {
       x.globalAlpha = a; lw(2 * k); strk(CYAN);
       x.beginPath(); x.moveTo(sm.x, sm.y - 9 * k); x.lineTo(sm.x + 8 * k, sm.y + 6 * k); x.lineTo(sm.x - 8 * k, sm.y + 6 * k); x.closePath(); x.stroke();
       T(pwStyle(CYAN), 'YOUR SHIP', sm.x, sm.y - 18 * k, 0.5, a);
-      T(ST.tiny, dstr(sm.dist), sm.x, sm.y + 16 * k, 0.5, a);
+      T(ST.label, dstr(sm.dist), sm.x, sm.y + 16 * k, 0.5, a);
     }
     // crosshair
     const cx = W / 2, cy = H / 2, hot = !!S.focusLabel;
@@ -1527,6 +1619,8 @@ export function createHUD(canvas) {
     drawDash(S, t);
     drawArrows(S);
     drawActions(S, t);
+    drawInstrument(S, t);
+    drawPower(S);
     topBtn('cam', L.camX, 'cam');
     topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');
     topBtn('pause', L.pauseX, 'pause');
