@@ -330,7 +330,8 @@ export function createPanels(ctx, opts) {
       const threats = [...new Set(mons)].map(m => MON[m]).concat(L.orbit.hollow ? [HOL[L.orbit.hollow]] : []).filter(Boolean).join(' · ') || 'Quiet';
       const col = envColor(L);
       right += '<div class="od-card" style="--c:' + col + '"><div class="t"><div><div class="nm">' + esc(L.name) +
-        (id === target ? ' <span class="od-tag" style="background:#ff4fd8;color:#000">MISSION</span>' : '') + '</div><div class="sub">' +
+        (id === target ? ' <span class="od-tag" style="background:#ff4fd8;color:#000">MISSION</span>' : '') +
+        (STATIONS[id] ? ' <span class="od-tag" style="background:#ffd24a;color:#000">' + esc(STATIONS[id].name) + '</span>' : '') + '</div><div class="sub">' +
         esc(L.kind === 'belt' ? 'ASTEROID BELT' : L.title.toUpperCase()) + ' · ' + '★'.repeat(L.danger) + '</div></div>' +
         (r.ok ? '<button class="od-btn" data-act="warp" data-v="' + id + '">WARP</button>'
           : '<span class="od-tag"' + (r.here ? ' style="background:#5fe3ff;color:#02060c"' : '') + '>' + esc(r.here ? 'YOU ARE HERE' : 'LOCKED') + '</span>') +

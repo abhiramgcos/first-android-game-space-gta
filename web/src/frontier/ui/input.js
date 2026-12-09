@@ -12,8 +12,10 @@
 // A pointerdown in the left 45 % that hits no button starts the floating stick (play modes only).
 // Keyboard: WASD/arrows steer, Space fire, E missile, Shift boost, X brake, Q jump, C cam, P/Esc pause,
 //           Enter start/retry/resume (+ upgrade pick), M mute, 1-3 upgrade cards, ←/→ upgrade focus.
+//           Campaign: F use (dock / board / land / exit ship / search), G galaxy map, H hangar; on foot WASD walk,
+//           arrows look, Q jump, E or F use.
 // Gamepad (standard): left stick / d-pad steer, RT fire, LB boost, A jump, B (or RB) missile, X (or LT) brake,
-//           Y cam, Start pause; A/Start = start/retry/resume on screens, d-pad + A picks an upgrade.
+//           Y cam, Start pause, Back/View use (campaign); A/Start = start/retry/resume on screens, d-pad + A picks an upgrade.
 
 const HOLD = { fire: 1, boost: 1, brake: 1 };
 const EDGE = { missile: 1, jump: 1, cam: 1, pause: 1 };
@@ -183,6 +185,9 @@ export function createInput(ctx, hud, canvas) {
         case 'KeyP': case 'Escape': edge('pause'); break;
         case 'Enter': case 'NumpadEnter': confirm(); break;
         case 'KeyM': pushTap('mute'); break;
+        case 'KeyF': pushTap('use'); break;          // campaign: DOCK / BOARD / LAND / EXIT SHIP / search
+        case 'KeyG': pushTap('map'); break;
+        case 'KeyH': pushTap('hangar'); break;
         case 'Digit1': case 'Digit2': case 'Digit3': case 'Numpad1': case 'Numpad2': case 'Numpad3':
           if (m === 'upgrade' && ready(0.55)) pushTap(UPG[(c.charCodeAt(c.length - 1) - 49)]);
           break;
@@ -225,6 +230,7 @@ export function createInput(ctx, hud, canvas) {
       else if (m === 'upgrade' && (i === 14 || i === 15)) moveFocus(i === 14 ? -1 : 1);
       return;
     }
+    if (i === 8) { pushTap('use'); return; }        // Back / View: campaign USE (dock, board, land, exit ship, search)
     const id = PAD_EDGE[i];
     if (id) { edge(id); press(id, 1); }
   }
