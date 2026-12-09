@@ -1,5 +1,8 @@
 // Frontier campaign: the inside of a boarded derelict, built procedurally (one deck on a 5 m grid).
 //   createInterior(ctx, { seed, size: 1 | 2 | 3, story: { name } | null, onLoot(container), onStory(), onExit() }) -> Interior
+//   Open Reach fixed layouts: { layout: 'berth' | 'cabin', fixtures: [{ label, verb, use(), at: 'counter'|'board'|'door'|'locker'|'terminal'|'shelf', i }], exitLabel, exitVerb }
+//     berth: a short corridor from the airlock into a lounge (counter, job board, observation window, a door to your ship); pressurised
+//     cabin: the Kestrel's own small room (locker, shelf, terminal); pressurised
 // Interior = { kind: 'interior', group, spawn: { position, yaw }, floorAt, ceilingAt, collide, interactables, gravity, o2Drain, update(dt), dispose() }
 // Layout: a corridor wanders forward from the airlock (with side branches); rooms (2×2 / 3×2 cells) open onto it through doorways.
 // Rooms hold lockers and crates (interactables → onLoot), the corridor has debris; a story derelict has a bridge with the mission item.
@@ -34,7 +37,8 @@ export function createInterior(ctx, opts) {
   const corr = [];
   let cx = 6, cz = 0, dx = 0, dz = 1;
   set(cx, cz, 0); corr.push([cx, cz]);
-  const len = [0, 4, 7, 10][size];
+  const fixed = opts.layout || null;
+  const len = fixed ? (fixed === 'berth' ? 2 : 0) : [0, 4, 7, 10][size];
   for (let i = 0; i < len; i++) {
     if (i > 1 && R() < 0.28) { if (dz) { dx = R() < 0.5 ? -1 : 1; dz = 0; } else { dx = 0; dz = 1; } }
     let nx = cx + dx, nz = cz + dz;
@@ -43,7 +47,7 @@ export function createInterior(ctx, opts) {
     cx = nx; cz = nz;
     if (at(cx, cz) === -1) { set(cx, cz, 0); corr.push([cx, cz]); }
   }
-  for (let b = 0; b < size - 1; b++) {            // side branches
+  for (let b = 0; b < (fixed ? 0 : size - 1); b++) {            // side branches
     const s = corr[1 + Math.floor(R() * (corr.length - 1))];
     let bx = s[0], bz = s[1];
     const sd = R() < 0.5 ? -1 : 1;
@@ -54,7 +58,14 @@ export function createInterior(ctx, opts) {
     }
   }
   const rooms = [], doors = [];
-  const wantRooms = [0, 2, 4, 6][size] + (opts.story ? 1 : 0);
+  if (fixed) {                                     // one room straight ahead of the corridor
+    const c = corr[corr.length - 1], rw = fixed === 'berth' ? 3 : 2, rh = fixed === 'berth' ? 3 : 2;
+    const x0 = c[0] - Math.floor(rw / 2), z0 = c[1] + 1;
+    for (let z = z0; z < z0 + rh; z++) for (let x = x0; x < x0 + rw; x++) set(x, z, 1);
+    rooms.push({ id: 1, x0, z0, w: rw, h: rh, bridge: false, fixed: true });
+    doors.push([c[0], c[1], c[0], c[1] + 1]);
+  }
+  const wantRooms = fixed ? 0 : [0, 2, 4, 6][size] + (opts.story ? 1 : 0);
   for (let t = 0; t < 300 && rooms.length < wantRooms; t++) {
     const c = corr[1 + Math.floor(R() * (corr.length - 1))];
     const sides = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -160,7 +171,42 @@ export function createInterior(ctx, opts) {
     interactables.push(it);
     return it;
   }
+  function fixture(px, pz, f, rot, col, w, hh, d) {
+    const g = new THREE.BoxGeometry(w, hh, d); g.rotateY(rot); g.translate(px, OY + hh / 2, pz);
+    propG.push(tint(g, col[0], col[1], col[2], 0.08, R));
+    const ex = Math.abs(Math.cos(rot)) * w / 2 + Math.abs(Math.sin(rot)) * d / 2, ez = Math.abs(Math.sin(rot)) * w / 2 + Math.abs(Math.cos(rot)) * d / 2;
+    boxes.push([px - ex, px + ex, pz - ez, pz + ez]);
+    const lamp = lampPool.alloc();
+    _v.set(px - Math.sin(rot) * (d / 2 + 0.03), OY + Math.min(1.5, hh * 0.75), pz - Math.cos(rot) * (d / 2 + 0.03));
+    _q.setFromAxisAngle(THREE.Object3D.DEFAULT_UP, rot);
+    lampPool.setTransform(lamp, _v, _q, 1.4); lampPool.setColor(lamp, f.color === 'gold' ? new THREE.Color(2.6, 1.9, 0.5) : new THREE.Color(0.4, 1.8, 2.6));
+    const it = { position: new THREE.Vector3(px, OY + 1, pz), radius: Math.max(0.9, w / 2), label: f.label, verb: f.verb || 'USE', done: false, fixture: true, lamp,
+      use() { if (f.use) f.use(it); } };
+    interactables.push(it);
+  }
+  if (fixed) {
+    const rm = rooms[0];
+    const xs = (rm.x0 - 6) * CELL, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL, mx = (xs + xe) / 2;
+    const fx = opts.fixtures || [];
+    const slot = {
+      counter: () => [mx, ze + 1.2, Math.PI, [0.3, 0.32, 0.38], 4.2, 1.1, 1.0],
+      board: () => [xs + 0.5, (zs + ze) / 2, -Math.PI / 2, [0.18, 0.22, 0.3], 2.6, 2.2, 0.2],
+      door: () => [xe - 0.5, (zs + ze) / 2 + 2.2, Math.PI / 2, [0.35, 0.3, 0.12], 2.0, 2.6, 0.25],
+      locker: () => [xs + 0.6, ze + 0.6, Math.PI * 0.75, [0.22, 0.26, 0.32], 1.0, 2.0, 0.6],
+      terminal: () => [xe - 0.8, ze + 0.6, -Math.PI * 0.75, [0.12, 0.14, 0.2], 1.4, 1.2, 0.7],
+      shelf: i => [xs + 1.4 + (i % 4) * 0.8, ze + 0.35, Math.PI, [0.3, 0.22, 0.14], 0.7, 1.3 + Math.floor(i / 4) * 0.5, 0.4]
+    };
+    for (const f of fx) { const a = (slot[f.at] || slot.counter)(f.i | 0); fixture(a[0], a[1], f, a[2], a[3], a[4], a[5], a[6]); }
+    if (fixed === 'berth') {
+      // observation window: a long glowing pane on the right wall with the star field glow behind it
+      lightG.push(tint(new THREE.BoxGeometry(0.06, 1.6, rm.h * CELL - 1.4).translate(xe - 0.14, OY + 1.7, (zs + ze) / 2 - 0.6), 0.25, 0.45, 0.9, 0, R));
+      for (let k2 = 0; k2 < 14; k2++) lightG.push(tint(new THREE.BoxGeometry(0.05, 0.06, 0.06).translate(xe - 0.1, OY + 1.0 + R() * 1.4, zs - 0.8 - R() * (rm.h * CELL - 2.2)), 2.4, 2.4, 2.6, 0, R));
+      // benches
+      for (let k2 = 0; k2 < 2; k2++) { const g = new THREE.BoxGeometry(2.2, 0.5, 0.7); g.translate(mx - 2 + k2 * 4, OY + 0.25, (zs + ze) / 2 + 0.6); propG.push(tint(g, 0.35, 0.22, 0.12, 0.05, R)); boxes.push([mx - 3.1 + k2 * 4, mx - 0.9 + k2 * 4, (zs + ze) / 2 + 0.25, (zs + ze) / 2 + 0.95]); }
+    }
+  }
   for (const rm of rooms) {
+    if (rm.fixed) continue;
     // lockers along the far wall, a crate or two in the middle
     const nL = rm.bridge ? 1 : 1 + Math.floor(R() * 2), nC = rm.bridge ? 0 : Math.floor(R() * 2) + (R() < 0.4 ? 1 : 0);
     const xs = (rm.x0 - 6) * CELL, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL;   // ze < zs (deeper)
@@ -193,7 +239,7 @@ export function createInterior(ctx, opts) {
   }
   // corridor debris (obstacles) and the odd supply crate
   for (let i = 2; i < corr.length; i++) {
-    if (R() > 0.35) continue;
+    if (fixed || R() > 0.35) continue;
     cellPos(corr[i][0], corr[i][1], _v);
     const off = (R() < 0.5 ? -1 : 1) * (CELL / 2 - 0.9);
     if (R() < 0.4) container(_v.x + off, _v.z + (R() - 0.5) * 2, 'crate', R() * 6.28);
@@ -205,7 +251,7 @@ export function createInterior(ctx, opts) {
     }
   }
   // exit
-  const exitIt = { position: exitPos, radius: 0.8, label: 'AIRLOCK', verb: 'BACK TO SHIP', done: false, exit: true, use() { if (opts.onExit) opts.onExit(); } };
+  const exitIt = { position: exitPos, radius: 0.8, label: opts.exitLabel || 'AIRLOCK', verb: opts.exitVerb || 'BACK TO SHIP', done: false, exit: true, use() { if (opts.onExit) opts.onExit(); } };
   interactables.push(exitIt);
   lampPool.commit();
 
@@ -215,7 +261,7 @@ export function createInterior(ctx, opts) {
   const addMesh = (list, m) => { if (!list.length) return; const g = mergeGeometries(list); const me = new THREE.Mesh(g, m); me.frustumCulled = false; group.add(me); meshes.push(me); };
   addMesh(wallG, mat); addMesh(floorG, mat); addMesh(propG, mat); addMesh(lightG, lit);
   // lights: dim ambient + a few flickering room lamps
-  const hemi = new THREE.HemisphereLight(0x8aa0c8, 0x0c0c12, 0.55);
+  const hemi = new THREE.HemisphereLight(0x8aa0c8, 0x0c0c12, opts.layout ? 1.1 : 0.55);
   group.add(hemi);
   const flick = [];
   const lightSpots = rooms.slice(0, 3).map(rm => { cellPos(rm.x0, rm.z0, _v); return _v.clone(); });
@@ -224,7 +270,8 @@ export function createInterior(ctx, opts) {
     const warm = i === 1;
     const L = new THREE.PointLight(warm ? 0xff7a40 : 0x9fd8ff, warm ? 60 : 45, 22, 1.6);
     L.position.set(p.x, OY + H - 0.5, p.z);
-    group.add(L); flick.push({ L, base: L.intensity, ph: R() * 10, bad: R() < 0.5 });
+    if (fixed) L.intensity *= 1.6;
+    group.add(L); flick.push({ L, base: L.intensity, ph: R() * 10, bad: !fixed && R() < 0.5 });
   });
 
   cellPos(6, 0, _v);
@@ -233,7 +280,7 @@ export function createInterior(ctx, opts) {
   const _p = new THREE.Vector3();
 
   const interior = {
-    kind: 'interior', group, spawn, interactables, gravity: 8.5, o2Drain: 1, rooms: rooms.length,
+    kind: 'interior', group, spawn, interactables, gravity: fixed ? 9.6 : 8.5, o2Drain: fixed ? 0 : 1, rooms: rooms.length, fixed,
     floorAt() { return OY; },
     ceilingAt() { return OY + H; },
     collide(p, r) {
@@ -253,7 +300,7 @@ export function createInterior(ctx, opts) {
       t += dt;
       for (const f of flick) f.L.intensity = f.bad ? f.base * (Math.sin(t * 23 + f.ph) > 0.85 || Math.sin(t * 3.1 + f.ph) > 0.7 ? 0.15 : 1) : f.base;
       sparkT -= dt;
-      if (sparkT <= 0 && ctx.fx && ctx.fx.sparks && lightSpots.length) {
+      if (!fixed && sparkT <= 0 && ctx.fx && ctx.fx.sparks && lightSpots.length) {
         sparkT = 1.5 + Math.random() * 3;
         const p = lightSpots[Math.floor(Math.random() * lightSpots.length)];
         _p.set(p.x + (Math.random() - 0.5) * 3, OY + H - 0.2, p.z + (Math.random() - 0.5) * 3);

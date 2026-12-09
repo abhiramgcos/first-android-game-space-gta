@@ -217,6 +217,7 @@ export function createPanels(ctx, opts) {
       case 'upg': camp().buyUpgrade(v); renderStation(); break;
       case 'repair': camp().repair(); renderStation(); break;
       case 'tohangar': stHangar = true; tab = 'loadout'; kind = 'hangar'; renderHangar(); break;
+      case 'berth': if (opts.onBerth) opts.onBerth(); break;
       case 'jobtake': if (ctx.openReach) ctx.openReach.accept(v, stId); renderStation(); break;
       case 'orpick': { const f = choiceCb; choiceCb = null; closeAll(); if (f) f(v); break; }
       case 'oract': if (ctx.openReach) ctx.openReach.activate(v); renderHangar(); break;
@@ -228,7 +229,7 @@ export function createPanels(ctx, opts) {
 
   // ================= trading station (docked) =================
   let stId = null, stTab = 'trade', stHangar = false;
-  function openStation(id) { stId = id; stTab = ctx.openReach && ctx.openReach.jobsAt(id).some(j => j.status === 'offer') ? 'jobs' : 'trade'; stHangar = false; openOverlay('station', ''); renderStation(); }
+  function openStation(id, tabId) { stId = id; stTab = tabId || (ctx.openReach && ctx.openReach.jobsAt(id).some(j => j.status === 'offer') ? 'jobs' : 'trade'); stHangar = false; openOverlay('station', ''); renderStation(); }
   function priceTag(p) { return '<b style="color:#ffd25a">' + p.toLocaleString('en-US') + '</b>'; }
   function renderStation() {
     if (!ov || kind !== 'station') return;
@@ -295,7 +296,8 @@ export function createPanels(ctx, opts) {
           '</div><div style="display:flex;gap:4px;margin-top:6px">' + Array.from({ length: u.max }, (_, i) => '<span style="flex:1;height:5px;border-radius:3px;background:' + (i < lv ? '#5fe3ff' : 'rgba(255,255,255,.12)') + '"></span>').join('') + '</div></div>';
       }).join('');
     }
-    ov.innerHTML = '<div class="od-panel">' + head('DOCKED · <span>' + esc(st.name) + '</span>', tabs, stTab, 'stab', 'UNDOCK') +
+    if (opts.onBerth && !(opts.inBerth && opts.inBerth())) left = '<button class="od-btn alt" style="margin-bottom:8px" data-act="berth">WALK TO THE COUNTER</button>' + left;
+    ov.innerHTML = '<div class="od-panel">' + head('DOCKED · <span>' + esc(st.name) + '</span>', tabs, stTab, 'stab', opts.inBerth && opts.inBerth() ? 'BACK' : 'UNDOCK') +
       '<div class="od-body"><div class="od-col od-l">' + left + '</div><div class="od-col od-r">' + right + '</div></div></div>';
   }
 

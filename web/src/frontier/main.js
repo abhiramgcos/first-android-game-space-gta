@@ -251,7 +251,7 @@ async function main() {
     // whatever you were doing (walking, docked, docking) ends with the jump
     if (ctx.astronaut.active) ctx.astronaut.leave();
     if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
-    surfaceInterior = null;
+    surfaceInterior = null; berthMode = null;
     board = null; footEnv = null; dock = null; docked = null; ctx.forceCockpit = false; player.parked = false;
     if (openReach) openReach.onLeave();
     clearEntities();
@@ -317,7 +317,8 @@ async function main() {
     if (state !== 'panel') return;
     state = panelFrom;
     input.reset(); input.calibrateTilt();
-    if (kind === 'station' && docked) undock();
+    if (berthPending) { berthPending = false; enterBerth(); return; }
+    if (kind === 'station' && docked && !berthMode) undock();
   }
 
   // ================= campaign: piloting actions, docking, boarding, landing, walking =================
@@ -414,6 +415,54 @@ async function main() {
     if (assist) { scene.remove(assistTug); openReach.afterAssist(); }
     if (openReach) openReach.onDocked(campaign.location);
     panels.openStation(docked.stationId);
+  }
+  // ---- the walkable berth at a station, and the Kestrel's cabin (Open Reach) ----
+  let berthMode = null, berthPending = false;
+  function berthInterior(opts) {
+    if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
+    const a = ctx.astronaut; if (a.active) a.leave();
+    interior = createInterior(ctx, opts);
+    detach(spaceWorld);
+    scene.add(interior.group);
+    a.o2 = O2_MAX; a.suit = 100;
+    a.enter(interior, interior.spawn.position, interior.spawn.yaw);
+    footEnv = interior; state = 'foot';
+    input.reset(); rig.snap();
+    audio.engine(false, 0, false);
+  }
+  function enterBerth() {
+    const sid = docked && docked.stationId;
+    if (!sid) return;
+    berthMode = 'berth';
+    berthInterior({ seed: 7, layout: 'berth', exitLabel: 'AIRLOCK', exitVerb: 'BACK TO COCKPIT', onExit: () => leaveBerth(),
+      fixtures: [
+        { at: 'counter', label: STATIONS[sid].name + ' COUNTER', verb: 'TRADE', use: () => panels.openStation(sid, 'trade') },
+        { at: 'board', label: 'JOB BOARD', verb: 'READ', use: () => panels.openStation(sid, 'jobs') },
+        { at: 'door', label: 'THE KESTREL', verb: 'GO TO CABIN', color: 'gold', use: () => enterCabin() }
+      ] });
+    showBanner(STATIONS[sid].name, 'Your berth · counter, job board, your ship');
+  }
+  function enterCabin() {
+    berthMode = 'cabin';
+    const fav = inv.state.equipped.cannon && ITEM[inv.state.equipped.cannon];
+    const shelf = openReach ? openReach.souvenirs().slice(0, 8) : [];
+    const fixtures = [
+      { at: 'locker', label: 'LOCKER', verb: 'OPEN', use: () => notice(fav ? 'Hanging in your locker: ' + fav.name : 'An empty locker', '#5fe3ff') },
+      { at: 'terminal', label: 'SHIP\'S TERMINAL', verb: 'READ', use: () => panels.openHangar('cabin') }
+    ];
+    shelf.forEach((sv, i) => fixtures.push({ at: 'shelf', i, label: sv.name.toUpperCase(), verb: 'LOOK', color: 'gold', use: () => notice(sv.name + ': ' + sv.desc, '#ffd25a') }));
+    berthInterior({ seed: 11, layout: 'cabin', exitLabel: 'HATCH', exitVerb: 'BACK TO THE BERTH', onExit: () => enterBerth(), fixtures });
+    showBanner('THE KESTREL', shelf.length ? shelf.length + ' keepsakes on the shelf' : 'Locker, shelf, terminal');
+  }
+  function leaveBerth() {
+    const sid = docked && docked.stationId;
+    berthMode = null;
+    if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
+    ctx.astronaut.leave();
+    attach(spaceWorld);
+    footEnv = null; state = 'play'; ctx.forceCockpit = true; player.parked = true;
+    input.reset(); rig.snap();
+    if (sid) panels.openStation(sid);
   }
   function dockAtStation() {
     const pt = nearestPort();
@@ -756,6 +805,8 @@ async function main() {
   panels = createPanels(ctx, {
     inv, campaign: () => (mode === 'campaign' ? campaign : null),
     onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo,
+    onBerth: () => { berthPending = true; panels.closeAll(); },
+    inBerth: () => !!berthMode,
     isPlaying: () => state === 'play' || state === 'transition' || state === 'foot'
   });
 
