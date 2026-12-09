@@ -276,6 +276,7 @@ async function main() {
   }
   function travelTo(id, direct) {
     if (mode !== 'campaign' || !campaign) return;
+    cruise = null;
     const r = campaign.canTravel(id);
     if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
     // Open Reach: a job's route can be interrupted on the way (a stand-in for transfer cruise)
@@ -294,8 +295,75 @@ async function main() {
     if (state === 'foot') leaveFoot(true);
     player.parked = false; dock = null; docked = null; ctx.forceCockpit = false;
     if (state === 'paused' || state === 'panel') state = 'play';
-    trans = null;
+    trans = null; cruise = null;
+    if (openReach && LOC[id] && LOC[campaign.location] && LOC[id].sys === LOC[campaign.location].sys) openReach.tickClock(openReach.cruiseTime(campaign.location, id));
     beginTransition('warp', id);
+  }
+  // ---- transfer cruise (Open Reach): body to body inside a system, 30–90 s, signals along the route ----
+  let cruise = null;          // { from, to, t, dur, sigs: [{ at, sig, shown }], offer, paused, left }
+  function startCruise(id) {
+    if (mode !== 'campaign' || !campaign || !openReach || ctx.phase !== 'space') return travelTo(id);
+    const r = campaign.canTravel(id);
+    if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
+    const from = campaign.location;
+    const via = openReach.routeVia(from, id);
+    const to = via || id;
+    if (state === 'panel' && panelFrom === 'foot') state = 'foot';
+    if (state === 'foot') leaveFoot(true);
+    player.parked = false; dock = null; docked = null; ctx.forceCockpit = false;
+    if (state === 'paused' || state === 'panel') state = 'play';
+    const dur = openReach.cruiseTime(from, to);
+    cruise = { from, to, t: 0, dur, sigs: via ? [] : openReach.cruiseSignals(to), offer: null, paused: false, left: 0 };
+    state = 'cruise'; stateT = 0;
+    if (spaceWorld && spaceWorld.planet) { _dv.subVectors(player.position, spaceWorld.planet.position).normalize(); lookQ(_dv, player.quaternion); }
+    player.velocity.set(0, 0, 0); player.throttle = 1; ctx.forceCockpit = false;
+    audio.init(); audio.play('warp', { volume: 0.6 });
+    showBanner('TRANSFER CRUISE', LOC[from].name + '  →  ' + LOC[to].name + '  ·  ' + Math.round(dur) + ' s');
+    input.reset();
+  }
+  function updateCruise(dt) {
+    const c = cruise;
+    c.t += dt;
+    fx.hyperspace(0.3 + 0.04 * Math.sin(c.t * 2.3));
+    player.forward(_af); player.position.addScaledVector(_af, 70 * dt);           // the planet you left shrinks behind you
+    audio.engine(true, 0.9, true);
+    if (openReach) openReach.tickClock(dt);
+    for (const sgn of c.sigs) if (!sgn.shown && c.t / c.dur >= sgn.at) {
+      sgn.shown = true; c.offer = { sig: sgn.sig, until: c.t + 10 };
+      ctx.events.emit('dialogue', { speaker: 'ECHO', text: 'Signal on the route: ' + sgn.sig.line + ' Drop out to look, or keep cruising.' });
+      audio.play('lock', { pitch: 0.8 });
+    }
+    if (c.offer && c.t > c.offer.until) c.offer = null;
+    if (c.t >= c.dur) arriveCruise();
+  }
+  function arriveCruise() {
+    const c = cruise; cruise = null;
+    fx.hyperspace(0);
+    if (c.paused) {                         // already in the destination sector (we dropped out earlier)
+      player.placeAt(spaceWorld.spawn.position, spaceWorld.spawn.forward);
+      state = 'play'; rig.snap();
+      showBanner(LOC[c.to].name, 'Arrived');
+      return;
+    }
+    buildLocation(c.to);
+    state = 'play'; rig.snap(); input.reset();
+  }
+  function dropOutOfCruise() {
+    const c = cruise;
+    if (!c || !c.offer) return;
+    const sig = c.offer.sig;
+    c.offer = null; c.paused = true; c.left = Math.max(4, c.dur - c.t);
+    fx.hyperspace(0);
+    buildLocation(c.to);
+    state = 'play'; rig.snap(); input.reset();
+    openReach.startSignal(sig);
+    showBanner('DROPPED OUT', sig.title + ' · RESUME CRUISE when done');
+  }
+  function resumeCruise() {
+    const c = cruise;
+    if (!c || !c.paused) return;
+    c.t = c.dur - c.left; c.sigs.length = 0;
+    state = 'cruise'; audio.play('warp', { volume: 0.5 });
   }
   function respawn() {
     if (mode !== 'campaign' || !campaign || (state !== 'over' && state !== 'dying')) return;
@@ -609,8 +677,9 @@ async function main() {
   function updateAction() {
     action = null;
     if (mode !== 'campaign' || !campaign) return;
+    if (state === 'cruise' && cruise) { if (cruise.offer) action = { id: 'cruise', label: 'DROP OUT' }; return; }
+    if (state === 'play' && cruise && cruise.paused && ctx.phase === 'space' && !dock && !docked && !(openReach && openReach.signalActive)) { action = { id: 'cruise', label: 'RESUME CRUISE' }; return; }
     if (state === 'foot') {
-      const f = ctx.astronaut.focus;
       if (f) action = { id: 'interact', label: f.verb || 'USE', target: f };
       return;
     }
@@ -634,6 +703,7 @@ async function main() {
   function doAction() {
     const a = action;
     if (!a) return;
+    if (a.id === 'cruise') { audio.play('click'); if (state === 'cruise') dropOutOfCruise(); else resumeCruise(); return; }
     audio.play('click');
     switch (a.id) {
       case 'dock': dockAtStation(); break;
@@ -792,7 +862,7 @@ async function main() {
   }
   function toggleCam() { settings.cameraMode = settings.cameraMode === 'chase' ? 'cockpit' : 'chase'; saveSettings(); rig.snap(); }
   function pause() {
-    if (state === 'play' || state === 'transition' || state === 'foot') { pausedFrom = state; state = 'paused'; audio.engine(false, 0, false); audio.suspend(); }
+    if (state === 'play' || state === 'transition' || state === 'foot' || state === 'cruise') { pausedFrom = state; state = 'paused'; audio.engine(false, 0, false); audio.suspend(); }
   }
   window.onAppPause = pause;
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -806,7 +876,7 @@ async function main() {
   // campaign screens (DOM overlay): galaxy map, hangar, comms, briefings, loot toasts
   panels = createPanels(ctx, {
     inv, campaign: () => (mode === 'campaign' ? campaign : null),
-    onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo,
+    onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo, onCruise: id => startCruise(id),
     onBerth: () => { berthPending = true; panels.closeAll(); },
     saveSettings: () => saveSettings(),
     inBerth: () => !!berthMode,
@@ -840,6 +910,8 @@ async function main() {
       if (ctx.world) ctx.world.update(dt, ctx);
       dir().update(dt, ctx);
       audio.engine(true, player.throttle01 != null ? player.throttle01 : 0.5, !!player.boosting);
+    } else if (state === 'cruise' && cruise) {
+      updateCruise(dt);
     } else if (state === 'foot') {
       // the pilot walking: an interior freezes the sector outside; on a planet the world keeps living around you
       const a = ctx.astronaut;
@@ -898,6 +970,7 @@ async function main() {
   const lockObj = { progress: 0, x: 0, y: 0 }, transObj = { alpha: 0, text: '' }, bannerObj = { text: '', sub: '', alpha: 0 };
   const upgradeObj = { offers: null }, overObj = { score: 0, best: 0, newBest: false, sector: 1, kills: 0, campaign: '' };
   const bossObj = { name: '', frac: 1 };
+  const cruiseObj = { from: '', to: '', k: 0, eta: 0, signal: '' };
   const stationMarker = { x: 0, y: 0, label: '', color: '#ffd24a', dist: 0, progress: 0, salvaging: false, onScreen: true, story: true };
   const _p = new THREE.Vector3(), _f = new THREE.Vector3(), _rel = new THREE.Vector3(), _qi = new THREE.Quaternion();
   const scr = { x: 0, y: 0, behind: false };
@@ -919,7 +992,8 @@ async function main() {
   let fps = 0;
   function buildHUD() {
     const playing = state === 'play' || state === 'dying' || state === 'transition';
-    S.mode = state === 'play' || state === 'dying' ? ctx.phase : state;
+    S.mode = state === 'play' || state === 'dying' ? ctx.phase : state === 'cruise' ? 'space' : state;
+    if (cruise && state === 'cruise') { cruiseObj.from = LOC[cruise.from].name; cruiseObj.to = LOC[cruise.to].name; cruiseObj.k = cruise.t / cruise.dur; cruiseObj.eta = Math.max(0, cruise.dur - cruise.t); cruiseObj.signal = cruise.offer ? cruise.offer.sig.title : ''; S.cruise = cruiseObj; } else S.cruise = null;
     S.t = ctx.time.now; S.fps = fps; S.quality = QUALITY[qi]; S.perfLines = perfLines(perf.stats);
     S.hull = Math.max(0, player.hull || 0); S.maxHull = player.maxHull || 1;
     S.shield = Math.max(0, player.shield || 0); S.maxShield = player.maxShield || 1;
@@ -946,7 +1020,7 @@ async function main() {
     if (bs) { bossObj.name = bs.bossName || 'BOSS'; bossObj.frac = bs.maxHp > 0 ? bs.hp / bs.maxHp : 0; S.boss = bossObj; } else S.boss = null;
     S.campaignLabel = hasSave ? 'CONTINUE' : 'CAMPAIGN'; S.hasSave = hasSave;
     // campaign: the USE button, on-foot status, station marker
-    S.useLabel = action && (state === 'play' || state === 'foot') ? action.label : '';
+    S.useLabel = action && (state === 'play' || state === 'foot' || state === 'cruise') ? action.label : '';
     const astro = ctx.astronaut;
     if (state === 'foot' && astro.active) {
       S.focusLabel = astro.focus ? astro.focus.label : '';
@@ -1042,7 +1116,7 @@ async function main() {
 
   // ================= test hooks =================
   window.__fr = {
-    ctx, get state() { return state; }, get or() { return openReach; }, get sector() { return sector; }, get fps() { return fps; }, get perf() { return perf.stats; },
+    ctx, get state() { return state; }, get or() { return openReach; }, cruise: id => startCruise(id), get cruiseState() { return cruise; }, get sector() { return sector; }, get fps() { return fps; }, get perf() { return perf.stats; },
     start: startRun, tap: onTap,
     god(on = true) { godMode = on; },
     get hudMs() { return hud.drawMs; },

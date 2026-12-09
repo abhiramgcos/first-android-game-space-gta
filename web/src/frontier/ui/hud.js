@@ -999,6 +999,17 @@ export function createHUD(canvas) {
     }
     x.globalAlpha = 1;
   }
+  // transfer cruise route bar (Open Reach)
+  function drawCruise(S, t) {
+    const c = S.cruise; if (!c) return;
+    const w = 300 * k, px = W / 2 - w / 2, py = L.tbY + L.tb + 40 * k;
+    x.globalAlpha = 0.78; fill('rgba(4,10,22,0.82)'); x.fillRect(px - 8 * k, py - 14 * k, w + 16 * k, 40 * k);
+    bar(px, py + 6 * k, w, 4 * k, c.k, CYAN);
+    x.globalAlpha = 1; fill('#ffffff'); x.beginPath(); x.arc(px + w * clamp(c.k, 0, 1), py + 8 * k, 4 * k, 0, TAU); x.fill();
+    txt(c.from, px, py - 4 * k, F.tiny, '#cfe6ff', 'left');
+    txt(c.to + '  ·  ' + Math.ceil(c.eta) + ' s', px + w, py - 4 * k, F.tiny, '#cfe6ff', 'right');
+    if (c.signal) txt('SIGNAL: ' + c.signal, W / 2, py + 22 * k, F.tiny, Math.sin(t * 8) > 0 ? '#ffd25a' : '#ffffff', 'center');
+  }
   // power preset pill under the top buttons (campaign)
   function drawPower(S) {
     if (!campaignMode || S.preset == null) return;
@@ -1620,6 +1631,7 @@ export function createHUD(canvas) {
     drawArrows(S);
     drawActions(S, t);
     drawInstrument(S, t);
+    drawCruise(S, t);
     drawPower(S);
     topBtn('cam', L.camX, 'cam');
     topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');
