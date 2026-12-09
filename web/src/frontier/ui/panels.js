@@ -218,10 +218,12 @@ export function createPanels(ctx, opts) {
       case 'repair': camp().repair(); renderStation(); break;
       case 'tohangar': stHangar = true; tab = 'loadout'; kind = 'hangar'; renderHangar(); break;
       case 'berth': if (opts.onBerth) opts.onBerth(); break;
+      case 'range': if (ctx.openReach) { closeAll(); setTimeout(() => ctx.openReach.startRange(v), 0); } break;
       case 'jobtake': if (ctx.openReach) ctx.openReach.accept(v, stId); renderStation(); break;
       case 'orpick': { const f = choiceCb; choiceCb = null; closeAll(); if (f) f(v); break; }
       case 'oract': if (ctx.openReach) ctx.openReach.activate(v); renderHangar(); break;
       case 'orpin': if (ctx.openReach) ctx.openReach.setPin(v); renderHangar(); break;
+      case 'oropt': if (ctx.settings) { ctx.settings[v] = !ctx.settings[v]; if (opts.saveSettings) opts.saveSettings(); } renderHangar(); break;
       case 'orgoal': if (ctx.openReach) { const [k2, id2] = (v || '').split(':'); ctx.openReach.setGoal(k2 ? { kind: k2, id: id2 } : null); } renderHangar(); break;
       case 'jobdrop': if (ctx.openReach) confirm('Abandon this job? The client keeps waiting.', () => { ctx.openReach.abandon(); renderStation(); }, { back: () => renderStation() }); break;
     }
@@ -445,6 +447,8 @@ export function createPanels(ctx, opts) {
           '<div class="act"><button class="od-btn alt" data-act="orgoal" data-v="">CLEAR</button></div></div>' : '<p class="od-p">No goal pinned. Pick one:</p>') +
         '<div class="od-need" style="font-size:11px">' + SHIP_UPGRADES.map(u => '<button class="od-btn alt" style="margin:2px" data-act="orgoal" data-v="upgrade:' + u.id + '">' + esc(u.name) + '</button>').join('') +
         OR.careers().map(c => '<button class="od-btn alt" style="margin:2px" data-act="orgoal" data-v="career:' + c.id + '">' + esc(c.name) + ' rank</button>').join('') + '</div>' +
+        '<div class="od-h2" style="font-size:11px">OPTIONS</div><div class="act" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">' +
+          [['slowOrbits', 'SLOW ORBITS'], ['relaxed', 'RELAXED TIMERS'], ['easyDock', 'EASY MANUAL DOCKING']].map(([k3, l3]) => '<button class="od-btn' + (ctx.settings && ctx.settings[k3] ? '' : ' alt') + '" data-act="oropt" data-v="' + k3 + '">' + l3 + (ctx.settings && ctx.settings[k3] ? ' ✓' : '') + '</button>').join('') + '</div>' +
         '<div class="od-h2" style="font-size:11px">PEOPLE</div>' + (OR.people().map(pp => '<div class="od-step">' + esc(pp.name) + ' · <span style="opacity:.7">' + esc(pp.role) + '</span> · ' +
           (pp.rel >= 3 ? 'OWES YOU' : pp.rel >= 2 ? 'TRUSTED' : 'KNOWN') + '</div>').join('') || '<p class="od-p">Nobody yet.</p>');
       right = OR.regions().map(({ r, open, missions }) => '<div class="od-card" style="--c:' + r.color + '"><div class="nm">' + esc(SYS[r.sys].name) + ' · ' + esc(r.title) + '</div>' +
@@ -468,7 +472,7 @@ export function createPanels(ctx, opts) {
           '<span class="ab">' + c.abbr + ' · ' + esc(c.name.split(' ')[0]) + '</span><span class="in' + (it ? '' : ' e') + '">' + esc(it ? it.name : 'empty') + '</span>' +
           (fresh ? '<span class="dot"></span>' : '') + '</button>';
       }).join('') + '</div>' + shipStats() +
-        '<p class="od-p" style="margin-top:6px">' + inv.ownedCount() + ' / ' + ITEMS.length + ' upgrades collected · fit one per slot. Loot comes from derelicts, monsters and bosses.</p>';
+        '<p class="od-p" style="margin-top:6px">' + inv.ownedCount() + ' / ' + ITEMS.length + ' upgrades collected · fit one per slot. Loot comes from derelicts, monsters and bosses.</p>' + rangeCard();
       const c = CAT[selCat], owned = inv.ownedIn(selCat);
       right = '<div class="od-h2" style="color:' + c.color + '">' + esc(c.name) + '</div><p class="od-p">' + esc(c.desc) + '</p>' +
         (owned.length ? owned.map(id => itemCard(id, { buttons: true })).join('') : '<p class="od-p">Nothing here yet. Salvage derelicts and hunt monsters to find ' + esc(c.name.toLowerCase()) + '.</p>');
@@ -513,6 +517,14 @@ export function createPanels(ctx, opts) {
     }
     ov.innerHTML = '<div class="od-panel">' + head('HAN<span>GAR</span>', tabs, tab) + '<div class="od-body"><div class="od-col od-l">' + left +
       '</div><div class="od-col od-r">' + right + '</div></div></div>';
+  }
+  // the test range (Open Reach): three exercises; a build with the biggest damage number can still be a poor escort
+  function rangeCard() {
+    const OR = ctx.openReach; if (!OR) return '';
+    const res = OR.rangeResults(), names = { weaver: 'WEAVER', escort: 'ESCORT', window: 'WINDOW' };
+    return '<div class="od-card" style="--c:#9fd8ff;margin-top:8px"><div class="nm">TEST RANGE</div><div class="sub">Try your fit in open space. Time, accuracy, heat downtime, and how much the protected freighter takes.</div>' +
+      '<div class="act" style="display:flex;gap:6px;flex-wrap:wrap">' + Object.keys(names).map(k => '<button class="od-btn alt" data-act="range" data-v="' + k + '">' + names[k] + '</button>').join('') + '</div>' +
+      Object.keys(names).filter(k => res[k]).map(k => '<div class="od-step">' + names[k] + ': ' + res[k].time + ' s · ' + res[k].acc + '% · vent ' + res[k].vent + ' s' + (res[k].shipDmg != null ? ' · freighter -' + res[k].shipDmg : '') + '</div>').join('') + '</div>';
   }
   function matList(compact) {
     const have = MATERIALS.filter(m => inv.mat(m.id) > 0);

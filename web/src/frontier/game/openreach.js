@@ -18,6 +18,7 @@ import { LOC, SYS } from './galaxy.js';
 import { STATIONS, SHIP_UPGRADES, upgradeCost } from './trade.js';
 import { buildLandmark, buildActor, LANDMARKS } from '../entities/oractors.js';
 import { haulFactor, closeApproaches, posAt } from './orbits.js';
+import { createBehaviors } from './orbehave.js';
 
 const SYS_ORDER = ['cinder', 'tidewell', 'drakon', 'glasswind', 'hollow', 'cradle'];
 const EXPRESS = [['cinder', 'drakon', 'express_cv_dr'], ['glasswind', 'cradle', 'express_gw_cr']];
@@ -47,6 +48,8 @@ export function createOpenReach(ctx, inv, ui) {
   const rel = (who, n) => { const p = st().people || (st().people = {}); if (n) { p[who] = (p[who] | 0) + n; inv.saveSoon(); } return p[who] | 0; };
 
   const sf = createSmallFavorPlay(ctx, inv, ui);
+  const behave = createBehaviors(ctx);
+  let rangeR = null, rangeStats = null, ventT = 0;
 
   // ---------------- runners ----------------
   let missionR = null, jobR = null, signalR = null;
@@ -59,7 +62,7 @@ export function createOpenReach(ctx, inv, ui) {
     loc: () => ui.location(), phase: () => ctx.phase, world: () => ctx.world,
     landmark: () => (landmark && landmarkPhase === ctx.phase ? { position: lmPos, quaternion: landmark.group.quaternion } : null),
     travel: (id, d) => ui.travel(id, d), choice: (o, cb) => ui.choice(o, cb), openInterior: o => ui.openInterior(o),
-    parked: () => ui.parkedOnSurface(),
+    parked: () => ui.parkedOnSurface(), jam: null,
     onStep: () => inv.saveSoon(),
     onDone: (task, rs) => onTaskDone(task, rs)
   };
@@ -135,6 +138,17 @@ export function createOpenReach(ctx, inv, ui) {
       O().job = null; jobR && jobR.leave(); jobR = null;
       void tpl;
       inv.save();
+    } else if (task.kind === 'range') {
+      const s = ctx.stats, t = O().clock - rangeStats.t0, shots = (s.shots | 0) - rangeStats.shots, hits = (s.hits | 0) - rangeStats.hits;
+      const acc = shots > 0 ? Math.min(1, hits / shots) : 0, vent = ventT - rangeStats.vent;
+      const L2 = rangeR && rangeR._live && rangeR._live();
+      const r = { time: +t.toFixed(1), acc: Math.round(acc * 100), vent: +vent.toFixed(1), shipDmg: task.protect && L2 && L2.data ? Math.round(L2.data.damageTaken || 0) : null };
+      O().range = O().range || {};
+      const prev = O().range[task.ex];
+      O().range[task.ex] = r;
+      banner('TEST RANGE · ' + task.title, r.time + ' s · ' + r.acc + '% accuracy · ' + r.vent + ' s venting' + (r.shipDmg != null ? ' · freighter took ' + r.shipDmg : ''));
+      if (prev) notice('Last time: ' + prev.time + ' s, ' + prev.acc + '%' + (prev.shipDmg != null ? ', freighter took ' + prev.shipDmg : ''), '#9fd8ff');
+      rangeR && rangeR.leave(); rangeR = null;
     } else if (task.kind === 'signal') {
       const sg = task.sig;
       if (sg.pay) st().credits += sg.pay;
@@ -307,6 +321,24 @@ export function createOpenReach(ctx, inv, ui) {
     }
   }
 
+  // ---------------- hangar test range ----------------
+  const RANGE = {
+    weaver: { title: 'WEAVER', steps: [{ type: 'kill', enemy: 'drone', count: 3, calm: true, roam: 120, dist: 380, oy: 40, label: 'PRACTICE DRONE', text: 'Range: hit the weaving drones' }] },
+    escort: { title: 'ESCORT', protect: true, steps: [{ type: 'escort', ships: 1, waves: 1, attackers: 3, length: 700, speed: 20, dist: 300, label: 'TARGET FREIGHTER', text: 'Range: keep the freighter safe', dps: 1.6 }] },
+    window: { title: 'WINDOW', steps: [{ type: 'shoot', count: 3, hp: 45, cycle: [1.0, 2.8], spread: 70, up: 0, dist: 340, oy: 30, label: 'NODE', text: 'Range: hit the nodes while they show' }] }
+  };
+  function startRange(ex) {
+    const def = RANGE[ex];
+    if (!def) return false;
+    if (ctx.phase !== 'space' || ui.state() !== 'play') { notice('The test range runs in open space: undock or take off first', '#ff9a3c'); return false; }
+    if (rangeR) rangeR.leave();
+    rangeStats = { t0: O().clock, shots: ctx.stats.shots | 0, hits: ctx.stats.hits | 0, vent: ventT };
+    rangeR = createRunner(env, { id: 'range', title: def.title, kind: 'range', ex, protect: def.protect, steps: def.steps.map(s => Object.assign({}, s, { at: ui.location() })) }, { step: 0, prog: 0, n: 0, branch: {} });
+    rangeR.start();
+    banner('TEST RANGE', def.title);
+    return true;
+  }
+
   // ---------------- the director API ----------------
   let regionT = 0, goalT = 0;
   const R = {
@@ -326,7 +358,9 @@ export function createOpenReach(ctx, inv, ui) {
       if (O().pin !== 'region' || !missionR) return null;
       return { text: '◆ ' + missionR.text, progress: missionR.progress };
     },
-    get instrument() { return (missionR && missionR.instrument) || (jobR && jobR.instrument) || (signalR && signalR.instrument) || null; },
+    get instrument() { return (rangeR && rangeR.instrument) || (missionR && missionR.instrument) || (jobR && jobR.instrument) || (signalR && signalR.instrument) || null; },
+    get jammed() { return behave.jammedPlayer; },
+    startRange, rangeResults: () => O().range || {}, RANGE,
     flag, rel, setFlag,
 
     // ---- jobs ----
@@ -411,8 +445,10 @@ export function createOpenReach(ctx, inv, ui) {
     },
     onLeave() {
       sf.onLeave();
-      for (const r of [missionR, jobR, signalR]) if (r) r.leave();
+      for (const r of [missionR, jobR, signalR, rangeR]) if (r) r.leave();
       if (signalR) signalR = null;
+      if (rangeR) rangeR = null;
+      behave.clear();
       removeLandmark(); clearTraffic();
     },
     onDocked(at) { for (const r of [missionR, jobR, signalR]) if (r) r.onDocked(at); },
@@ -426,21 +462,23 @@ export function createOpenReach(ctx, inv, ui) {
       sf.update(dt);
       regionT -= dt;
       if (regionT <= 0) { regionT = 1; checkRegions(); if (!missionR && O().active) activateMission(O().active, true); restoreJob(); }
-      for (const r of [missionR, jobR, signalR]) if (r) r.update(dt);
+      for (const r of [missionR, jobR, signalR, rangeR]) if (r) r.update(dt);
+      behave.update(dt, env.jam); env.jam = null;
+      if (ctx.player && ctx.player.venting) ventT += dt;
       updateTraffic(dt);
       goalT -= dt;
       if (goalT <= 0) { goalT = 2; const gi = R.goalInfo(); if (gi && gi.done && !O().goalSaid) { O().goalSaid = true; notice('Personal goal reached: ' + gi.text, '#6dff9a'); } else if (gi && !gi.done) O().goalSaid = false; }
     },
     action() {
       const a = sf.action(); if (a) return a;
-      for (const r of [missionR, jobR, signalR]) { const x = r && r.action(); if (x) return { id: 'or', label: x.label, op: x.op, runner: r }; }
+      for (const r of [missionR, jobR, signalR, rangeR]) { const x = r && r.action(); if (x) return { id: 'or', label: x.label, op: x.op, runner: r }; }
       return null;
     },
     doAction(a) { if (a.runner) a.runner.doAction(a.op); else sf.doAction(a); },
     hud(S, project, W, H) {
       if (!S.markers) return;
       sf.hud(S, project, W, H);
-      for (const r of [missionR, jobR, signalR]) if (r) r.markers(S, project, W, H);
+      for (const r of [missionR, jobR, signalR, rangeR]) if (r) r.markers(S, project, W, H);
     },
     dockAssist: h => sf.dockAssist(h),
     afterAssist: () => sf.afterAssist(),

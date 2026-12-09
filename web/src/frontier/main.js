@@ -229,6 +229,7 @@ async function main() {
         parkedOnSurface: () => state === 'play' && ctx.phase === 'surface' && !!player.parked,
         repairFree: () => { player.hull = player.maxHull; player.shield = player.maxShield; },
         choice: (o, cb) => panels.choice(o, cb),
+        state: () => state,
         openInterior: o => openLandmarkInterior(o),
         giveItem: id => { inv.add(id); campaign.applyGear(); const it = ITEM[id]; if (it) ctx.events.emit('loot', { kind: 'item', id, name: it.name, tier: TIERS[it.tier].name, color: TIERS[it.tier].color, cat: CAT[it.cat].name, isNew: true }); }
       });
@@ -393,7 +394,8 @@ async function main() {
       ctx.events.emit('dialogue', { speaker: 'ECHO', text: 'The tower has lit your lane. Fly in under 10 m/s, nose lined up with the rings, and we dock ourselves. Or tap DOCK and the station brings us in.' });
     }
     if (dist < 18 && missCd <= 0) {
-      if ((player.speed || 0) < 10 && align > 0.85) {
+      const easy = settings.easyDock;
+      if ((player.speed || 0) < (easy ? 22 : 10) && align > (easy ? 0.5 : 0.85)) {
         player.parked = true; player.throttle = 0; player.velocity.set(0, 0, 0);
         player.position.copy(pt.pos); lookQ(pt.face, player.quaternion);
         ctx.forceCockpit = true;
@@ -806,6 +808,7 @@ async function main() {
     inv, campaign: () => (mode === 'campaign' ? campaign : null),
     onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo,
     onBerth: () => { berthPending = true; panels.closeAll(); },
+    saveSettings: () => saveSettings(),
     inBerth: () => !!berthMode,
     isPlaying: () => state === 'play' || state === 'transition' || state === 'foot'
   });
@@ -1019,6 +1022,7 @@ async function main() {
       if (player.hull / (player.maxHull || 1) < 0.3) S.warnings.push('HULL CRITICAL');
       if (ctx.world && ctx.world.bounds && ctx.phase === 'space' && player.position.distanceTo(ctx.world.bounds.center) > ctx.world.bounds.radius * 0.92) S.warnings.push('LEAVING COMBAT ZONE');
       if (ctx.world && ctx.world.hazardAt && ctx.world.hazardAt(player.position)) S.warnings.push('HAZARD');
+      if (mode === 'campaign' && openReach && openReach.jammed) S.warnings.push('JAMMED: NO MISSILE LOCK');
     }
     // transition overlay
     if (trans) {

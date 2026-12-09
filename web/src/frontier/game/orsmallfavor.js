@@ -184,6 +184,7 @@ export function createSmallFavorPlay(ctx, inv, ui) {
         if (sf.tension > 0.5 && !enc.said50) { enc.said50 = true; say('JUNO', 'Line\'s at half. Not panicking. Just mentioning it.'); }
         if (sf.tension > 0.85 && !enc.said85) { enc.said85 = true; say('JUNO', 'Right, I\'m getting the cutters out.'); }
         if (sf.tension >= 1) { resolve('cut'); return; }
+        if (ctx.settings && ctx.settings.relaxed) sf.tension = Math.max(0, sf.tension - dt / 300);   // relaxed timers: the line winds at half speed
         if (enc.holding) {
           const ok = dist < sf.drum.radius + 130 && (p.speed || 0) < 40;
           const K = ctx.gear && ctx.gear.K;

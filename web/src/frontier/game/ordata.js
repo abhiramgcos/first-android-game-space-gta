@@ -73,7 +73,7 @@ mission('cinder', 5, 'or5', 'Who Gets the Coordinates?', 'The miners\' route is 
     options: [
       { id: 'guild', label: 'Publish to the Guild', flag: 'cv_guild', desc: 'Relief comes fast. The Corsairs will hear too.', rel: { lamplighter: 1 },
         say: [['LAMP', 'Route logged. A relief freighter leaves Cinderhold now. She\'ll need an escort.']],
-        steps: [{ type: 'escort', at: 'pells_rest', ships: 1, waves: 2, attackers: 2, label: 'RELIEF FREIGHTER', text: 'Escort the relief freighter', hint: 'Stay close; shoot what closes on it',
+        steps: [{ type: 'escort', at: 'pells_rest', ships: 1, waves: 2, attackers: 2, jammer: true, label: 'RELIEF FREIGHTER', text: 'Escort the relief freighter', hint: 'A jammer pins the convoy: break its link (magenta line)',
           done: [['SEFA', 'Food, medicine and a Guild flag. We\'re on the map now.']] }] },
       { id: 'quiet', label: 'Keep it quiet', flag: 'cv_quiet', desc: 'Nobody else knows. It is all on you.', rel: { sefa: 1 },
         say: [['SEFA', 'Thank you. Brann has supplies behind the workshop. Bring them, and nobody follows.']],
@@ -184,7 +184,7 @@ mission('glasswind', 5, 'or20', 'Return to Sender', 'The letters are readable. W
 
 // === System 5 — Corsair Expanse: Colours Down ===
 mission('hollow', 1, 'or21', 'Colours Down', 'A Corsair gunboat wants to defect. Get it past the patrols to Ironreach\'s neutral docks.', [
-  { type: 'escort', at: 'forge_omega', ships: 1, prop: 'gunboat', waves: 3, attackers: 3, interceptors: true, label: 'SECOND THOUGHTS', text: 'Escort the Second Thoughts past the patrols',
+  { type: 'escort', at: 'forge_omega', ships: 1, prop: 'gunboat', waves: 3, attackers: 3, interceptors: true, jammer: true, label: 'SECOND THOUGHTS', text: 'Escort the Second Thoughts past the patrols',
     hint: 'Watch for paired engine flashes: an interceptor is about to dash', say: [['WREN', 'They know. Here they come.']] },
   { type: 'dock', at: 'ironreach', text: 'Meet Wren at Ironreach\'s neutral docks', done: [['WREN', 'Colours down. First time in eleven years I can breathe.']] }
 ], { credits: 2600, rel: { wren: 2 } });
@@ -316,7 +316,7 @@ export const JOB_TEMPLATES = {
   ],
   hollow: [
     { id: 'defectors', kind: 'escort', title: 'DEFECTOR ESCORT', desc: 'Another crew wants out over Dreadmoor.', pay: 1200,
-      steps: () => [{ type: 'escort', at: 'dreadmoor', ships: 1, prop: 'gunboat', waves: 2, attackers: 3, interceptors: true, label: 'DEFECTORS', text: 'Escort the defectors' }] },
+      steps: () => [{ type: 'escort', at: 'dreadmoor', ships: 1, prop: 'gunboat', waves: 2, attackers: 3, interceptors: true, jammer: true, label: 'DEFECTORS', text: 'Escort the defectors' }] },
     { id: 'raidpods', kind: 'rescue', title: 'RAID SURVIVORS', desc: 'Pods from a convoy the Corsairs hit near Ironreach.', pay: 1100,
       steps: () => [{ type: 'collect', at: 'ironreach', count: 3, label: 'SURVIVOR POD', passengers: true, text: 'Recover the survivors' }, { type: 'dock', at: 'ironreach', text: 'Bring them to the docks' }] },
     { id: 'tankrace', kind: 'racer', title: 'TANK GRAVEYARD RACE', desc: 'Gates across the Ironreach tank graveyard. Par 42 s.', pay: 1000,
@@ -367,6 +367,8 @@ export const SIGNALS = [
     steps: [{ type: 'survey', creature: 'drake', band: [120, 380], time: 10, dist: 700, label: 'FLOCK', text: 'Survey the flock (optional)' }] },
   { id: 'gates', kind: 'racer', title: 'RACE MARKERS', line: 'Somebody left a gate course here. Par is on the first marker.', pay: 240,
     steps: [{ type: 'race', gates: 5, spacing: 240, weave: 120, par: 26, dist: 380, text: 'Fly the gate course (optional)' }] },
+  { id: 'tender', kind: 'escort', title: 'CARRIER TENDER', line: 'A Corsair carrier tender, projector cycling. Hit it when the ring drops.', pay: 900, regions: ['hollow', 'cradle', 'glasswind'],
+    steps: [{ type: 'kill', enemy: 'carrier', role: 'tender', count: 1, hpScale: 0.45, dist: 950, label: 'TENDER', text: 'Break the carrier tender (optional)' }] },
   { id: 'checkpoint', kind: 'escort', title: 'PIRATE CHECKPOINT', line: 'Corsairs stopping traffic. A freighter is stuck at their checkpoint.', pay: 420,
     steps: [{ type: 'kill', enemy: 'fighter', count: 3, dist: 700, label: 'CORSAIR', text: 'Break the checkpoint (optional)' }] }
 ];

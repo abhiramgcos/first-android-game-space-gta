@@ -194,9 +194,12 @@ export function createRunner(env, task, rs) {
         if (!tp) { if (!live.data.moved) { live.data.moved = true; env.notice('The animal fled. ECHO marks a second observation site', '#ff9a3c'); R.rebuild(); } return; }
         const d = P().position.distanceTo(tp), [lo, hi] = st.band || [90, 320], slow = (P().speed || 0) < (st.vmax || 60);
         const inBand = d >= lo && d <= hi && slow;
-        rs.prog = Math.min(1, Math.max(0, (rs.prog || 0) + (inBand ? dt / (st.time || 12) : -dt / ((st.time || 12) * 3))));
+        const tt = (st.time || 12) * (ctx.settings && ctx.settings.relaxed ? 0.7 : 1);
+        rs.prog = Math.min(1, Math.max(0, (rs.prog || 0) + (inBand ? dt / tt : -dt / (tt * 3))));
         if (t && d < lo * 0.7) { live.data.close += dt; if (live.data.close > 3 && !t.aggro) { t.aggro = true; env.notice('Too close: it turned on you', '#ff4a5a'); } } else live.data.close = Math.max(0, live.data.close - dt);
-        R.instrument = { kind: 'survey', strength: inBand ? 1 : Math.max(0, 1 - Math.abs(d - (lo + hi) / 2) / hi), progress: rs.prog, label: d < lo ? 'TOO CLOSE' : d > hi ? 'MOVE CLOSER' : slow ? 'HOLD' : 'SLOW DOWN' };
+        const I = live.data.inst || (live.data.inst = { kind: 'survey' });
+        I.strength = inBand ? 1 : Math.max(0, 1 - Math.abs(d - (lo + hi) / 2) / hi); I.progress = rs.prog; I.label = d < lo ? 'TOO CLOSE' : d > hi ? 'MOVE CLOSER' : slow ? 'HOLD' : 'SLOW DOWN';
+        R.instrument = I;
         if (rs.prog >= 1) R.complete();
       },
       markers(st, put) { const t = live.data.target, tp = t ? t.alive && t.position : live.data.point; if (tp) put(tp, (st.label || 'SURVEY') + ' ' + Math.round((rs.prog || 0) * 100) + '%', '#9fd8ff', rs.prog); }
@@ -225,7 +228,7 @@ export function createRunner(env, task, rs) {
           }
         }
         rs.prog = (rs.n | 0) / n;
-        if (st.passengers) R.instrument = { kind: 'rescue', aboard: rs.n | 0, of: n, shake: Math.min(1, (P().speed || 0) / 160) };
+        if (st.passengers) { const I = live.data.inst || (live.data.inst = { kind: 'rescue' }); I.aboard = rs.n | 0; I.of = n; I.shake = Math.min(1, (P().speed || 0) / 160); R.instrument = I; }
         if ((rs.n | 0) >= n) R.complete();
       },
       markers(st, put) { for (const it of live.data.items) put(it.m.position, st.label || 'POD', COLS.pod); }
@@ -262,7 +265,9 @@ export function createRunner(env, task, rs) {
           D.cable.geometry.attributes.position.needsUpdate = true;
           // swing: the load's sideways velocity relative to your heading
           p.right(_u); const swing = D.vel.dot(_u);
-          R.instrument = { kind: 'tow', tension: Math.min(1, Math.max(0, over / 12 + 0.2)), swing: Math.max(-1, Math.min(1, swing / 25)), dist: Math.round(D.load.position.distanceTo(D.zone)) };
+          const I = D.inst || (D.inst = { kind: 'tow' });
+          I.tension = Math.min(1, Math.max(0, over / 12 + 0.2)); I.swing = Math.max(-1, Math.min(1, swing / 25)); I.dist = Math.round(D.load.position.distanceTo(D.zone));
+          R.instrument = I;
           if (D.load.position.distanceTo(D.zone) < (st.zone || 45)) { D.attached = false; D.cable.visible = false; R.instrument = null; R.complete(); }
         } else R.instrument = null;
       },
@@ -291,6 +296,8 @@ export function createRunner(env, task, rs) {
         const v = (st.speed || 26) * (jam ? 0.35 : 1);
         let lead = null, livingShips = 0;
         for (const s of D.ships) if (s.alive) { livingShips++; s.m.position.addScaledVector(D.dir, v * dt); if (!lead) lead = s.m.position; }
+        if (jam && lead) env.jam = lead;
+        let dmgT = 0; for (let i = 0; i < D.ships.length; i++) dmgT += 100 - Math.max(0, D.ships[i].hp); D.damageTaken = dmgT;
         if (!lead) { // all lost: fail forward
           if (!D.failed) { D.failed = true; env.setFlag(task.id + '_convoy_lost'); env.notice('The convoy is lost. Recover the escape pods', '#ff9a3c'); R.complete(); }
           return;
@@ -319,7 +326,10 @@ export function createRunner(env, task, rs) {
             }
           }
         }
-        R.instrument = { kind: 'escort', ships: D.ships.map(s => (s.alive ? Math.max(0, s.hp) / 100 : 0)), jammed: !!jam };
+        if (!D.inst) D.inst = { kind: 'escort', ships: [], jammed: false };
+        D.inst.ships.length = D.ships.length;
+        for (let i = 0; i < D.ships.length; i++) D.inst.ships[i] = D.ships[i].alive ? Math.max(0, D.ships[i].hp) / 100 : 0;
+        D.inst.jammed = !!jam; R.instrument = D.inst;
         if (lead.distanceTo(D.dest) < 80) {
           const lost = D.ships.length - livingShips;
           if (lost) env.setFlag(task.id + '_losses'); else env.setFlag(task.id + '_intact');
@@ -340,11 +350,12 @@ export function createRunner(env, task, rs) {
         for (let i = 0; i < n; i++) {
           _w.copy(c).add(_n.set((i % 3 - 1) * 60, 30 + (i % 2) * 20, (Math.floor(i / 3) - 1) * 60));
           if (env.phase() === 'surface') _w.y = groundY(env.world(), _w.x, _w.z) + (st.enemy === 'tank' || st.enemy === 'stalker' ? 0 : 60);
-          spawnEnemy(st.enemy || 'fighter', _w, { aggro: st.aggro !== false, anchor: c.clone(), patrolRadius: 160, role: st.role || null });
+          spawnEnemy(st.enemy || 'fighter', _w, { aggro: !st.calm && st.aggro !== false, calm: !!st.calm, anchor: c.clone(), patrolRadius: st.roam || 160, role: st.role || null, hpScale: st.hpScale || 1 });
         }
       },
       update(st) {
-        const n = st.count || 4, killed = (rs.n | 0) + live.enemies.filter(e => !e.alive).length;
+        let dead = 0; for (let i = 0; i < live.enemies.length; i++) if (!live.enemies[i].alive) dead++;
+        const n = st.count || 4, killed = (rs.n | 0) + dead;
         rs.prog = killed / n;
         if (killed >= n) { rs.n = n; R.complete(); }
       },
@@ -432,7 +443,7 @@ export function createRunner(env, task, rs) {
             R.complete();
           }
         }
-        R.instrument = { kind: 'race', time: D.t, gate: D.i, of: D.gates.length, par: st.par || 0, running: D.running };
+        const I = D.inst || (D.inst = { kind: 'race' }); I.time = D.t; I.gate = D.i; I.of = D.gates.length; I.par = st.par || 0; I.running = D.running; R.instrument = I;
       },
       action() { return live.data.running ? { label: 'RESTART', op: 'restart' } : null; },
       doAction(st, op) { if (op === 'restart') { const D = live.data; D.i = 0; D.t = 0; D.running = false; for (const g of D.gates) g.visible = true; env.notice('Back to the first gate', '#5fe3ff'); } },
@@ -448,7 +459,7 @@ export function createRunner(env, task, rs) {
         live.data = { g, t: 0, open: false, mat: null, cool: 0 };
       },
       update(st, dt) {
-        const D = live.data, [o, cl] = st.cycle || [6, 10];
+        const D = live.data, cyc = st.cycle || [6, 10], o = cyc[0] * (ctx.settings && ctx.settings.relaxed ? 1.5 : 1), cl = cyc[1];
         D.t += dt; D.open = (D.t % (o + cl)) < o; if (D.cool > 0) D.cool -= dt;
         D.g.scale.setScalar(D.open ? 1 : 0.35);
         const d = P().position.distanceTo(D.g.position);
@@ -457,7 +468,7 @@ export function createRunner(env, task, rs) {
           else { D.cool = 2; P().velocity.multiplyScalar(-0.4); env.play('hit', { pitch: 0.5, volume: 1.4 }); if (ctx.fx && ctx.fx.shake) ctx.fx.shake(0.6); env.notice('Shut! Wait for it to open', '#ff9a3c'); }
         }
         const left = D.open ? o - (D.t % (o + cl)) : (o + cl) - (D.t % (o + cl));
-        R.instrument = { kind: 'window', open: D.open, left };
+        const I = D.inst || (D.inst = { kind: 'window' }); I.open = D.open; I.left = left; R.instrument = I;
       },
       markers(st, put) { const D = live.data, [o, cl] = st.cycle || [6, 10], k = D.t % (o + cl); put(D.g.position, (st.label || 'OPENING') + (D.open ? ' · OPEN ' + Math.ceil(o - k) + 's' : ' · OPENS IN ' + Math.ceil(o + cl - k) + 's'), D.open ? COLS.zone : '#ff9a3c'); }
     },
@@ -488,8 +499,8 @@ export function createRunner(env, task, rs) {
         const cut = (p.throttle || 0) <= 0.08;
         if (inCol && cut && p.velocity) p.velocity.y += 14 * dt;
         const near = p.position.distanceTo(e.position) < (st.near || 170);
-        if (near && cut) rs.prog = Math.min(1, (rs.prog || 0) + dt / (st.time || 30));
-        R.instrument = { kind: 'glide', progress: rs.prog || 0, engine: !cut, lift: inCol && cut, near };
+        if (near && cut) rs.prog = Math.min(1, (rs.prog || 0) + dt / ((st.time || 30) * (ctx.settings && ctx.settings.relaxed ? 0.7 : 1)));
+        const I = D.inst || (D.inst = { kind: 'glide' }); I.progress = rs.prog || 0; I.engine = !cut; I.lift = inCol && cut; I.near = near; R.instrument = I;
         if (p.position.distanceTo(e.position) < 25 && !e.aggro && (p.speed || 0) > 70) { e.aggro = true; env.notice('You spooked it', '#ff4a5a'); }
         if (rs.prog >= 1) R.complete();
       },

@@ -746,6 +746,7 @@ export function createPlayer(ctx) {
       }
     }
     fireCd += 1 / (s.fireRate * (api.pw.overdrive > 0 ? 2 : 1));
+    if (C.stats) C.stats.shots = (C.stats.shots | 0) + 1 + (s.twin >= 1 ? 1 : 0);
     if (api.heatOn) {
       api.heat += s.heatRate / s.fireRate;
       if (api.heat >= 100) { api.heat = 100; api.venting = true; sfx('alarm'); }
