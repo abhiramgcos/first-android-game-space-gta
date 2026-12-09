@@ -40,6 +40,10 @@ The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI fo
 - **Red Corsair pirates:** fighters, gunships, carriers, hover tanks and fortified camps, carrying stolen cargo. The final boss is their flagship, the *Iron Crown*.
 - **Monsters and special drops:** dragons, void leviathans, swarms, stalkers and crystal sentinels. The drakes of planet L4332 drop the Golden Dragon Bone for the Hyper Booster.
 - **200 upgrades in 20 categories,** fitted in a hangar, and a Workshop that forges mythic gear.
+- **The Open Reach:** six regional stories (30 more missions) that open as the main story moves on, with decisions that change each system for good; one recognisable landmark at every destination.
+- **Work and careers:** job boards at every station (hauls, tows, rescues, surveys, races, escorts), six career ranks, signals picked up on the route, and planets that move on their orbits so some runs pay more at the right moment.
+- **A ship you live in:** manual docking along lit lanes, a walkable station berth, the Kestrel's own cabin with a shelf of keepsakes, power presets, weapon heat, a cockpit instrument for every job, and a test range for your build.
+- **New pirate tricks:** interceptors that flash before they dash, jammers that pin convoys and block your lock, carrier tenders behind cycling shields.
 
 **How to play, in short**
 
@@ -51,6 +55,7 @@ The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI fo
 **Full guide:** [docs/HOW_TO_PLAY.md](docs/HOW_TO_PLAY.md), with every control, the stations and what they buy, ship upgrades, boarding, oxygen and tips.
 
 - [docs/STORY.md](docs/STORY.md): the story, cast and chapters
+- [docs/OPEN_REACH.md](docs/OPEN_REACH.md): the Open Reach expansion (design and what is built)
 - [docs/GALAXY.md](docs/GALAXY.md): all 24 planets and 6 asteroid belts
 - [docs/UPGRADES.md](docs/UPGRADES.md): all 200 upgrades, materials, monster drops and Workshop recipes
 

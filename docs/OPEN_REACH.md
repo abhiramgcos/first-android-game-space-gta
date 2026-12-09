@@ -2,7 +2,7 @@
 
 A design plan for a single-player expansion of **Frontier**, for Android and the browser.
 
-**Status: proposal.** This file describes new content and systems, not what the game does today. Where the repository already defines something (the cast, the 24 original missions, the 30 locations, the 200 upgrades, the controls, the engine), the repository wins:
+**Status: built** (all milestones M1–M7 on branch `feature/open-reach`; see [What is built](#13-what-is-built)). The sections below are the design; section 13 lists where the build differs from it. Where the repository already defines something (the cast, the 24 original missions, the 30 locations, the 200 upgrades, the controls, the engine), the repository wins:
 
 | Source of truth | File |
 |---|---|
@@ -30,6 +30,7 @@ Expansion missions are numbered **1–30** on their own, separate from the origi
 10. [Phone, accessibility and comfort](#10-phone-accessibility-and-comfort)
 11. [How to build it in this codebase](#11-how-to-build-it)
 12. [Open questions](#12-open-questions)
+13. [What is built](#13-what-is-built)
 
 ---
 
@@ -677,3 +678,33 @@ After each milestone: performance check on the phone, a save-migration test, and
 3. **Damage scale.** Keep today's ~70 DPS base and scale the prototype numbers up, or rebalance everything down to the brief's ~40 DPS?
 4. **Orbital clock speed.** 24–84 minutes per orbit means a close approach every hour or so of play. Is that the right rhythm, or should close approaches be more frequent?
 5. **ECHO's final choice.** Is "ECHO leaves the cockpit" an acceptable outcome, or should both endings keep ECHO's voice in the ship?
+
+---
+
+## 13. What is built
+
+Everything in milestones M1–M7 is playable. Module map: [ARCHITECTURE.md §13.1](ARCHITECTURE.md). Player guide: [HOW_TO_PLAY.md](HOW_TO_PLAY.md).
+
+| Plan | Built |
+|---|---|
+| 30 regional missions, 6 major choices | All 30, with choices that branch into different steps and set lasting flags. Every mission was completed by an automated playthrough and spot-checked by hand |
+| 24 repeatable activities | 24 job templates (4 per system) + 3 unlocked by choices + close-approach sprint runs; career ranks 1–5 with trinkets |
+| Maps and moving planets | Orbital clock (24–84 min, active play only), orbit diagram on the map with pins and close approaches, haul pay factor, sprint jobs |
+| Transfer cruise | **Stand-in:** in-system warps can drop you into a signal (pod, cargo, flock, gate course, checkpoint, carrier tender); the Small Favor route reroutes through the Ashen Drift. There is no separate cruise sector (per-body sectors keep the phone budget) |
+| Express routes | Cinder Verge ↔ Drakon's Reach (mission 27), Glasswind ↔ Cradle (mission 30), all routes if ECHO keeps the lanes; ordinary interstellar jumps cost 40 credits per system crossed |
+| Cockpit | Instrument for survey, tow, rescue, escort, race, window, glide and docking; power presets; weapon heat (base pulse ≈ 12 s to vent, 5 s venting) |
+| Docking | Assisted (as before) + manual with lit lanes, closing speed, alignment rings, go-around; Juno's assist callback |
+| Berths and cabin | Walkable berth (counter, job board, observation window) and the Kestrel's cabin (locker, shelf of keepsakes, terminal with the radio log) |
+| Enemies | Interceptor, jammer, carrier tender as behaviour overlays on existing ships; calm wildlife for surveys |
+| Test range | Weaver, escort and window exercises with time, accuracy, heat downtime and freighter damage |
+| Consequences | Arrival lines, extra traffic, flocks, price changes at stations, bonus jobs |
+| Options | Slow orbits, relaxed timers, easy manual docking |
+
+**Differences from the design, on purpose:**
+
+- **Damage scale:** the prototype weapon numbers were not imposed; heat is calibrated to the existing ~70 DPS base so the original campaign stays balanced.
+- **Escorts:** pirates still only target the player in the engine; their attacks on convoy ships are simulated (visible fire, damage over time near a ship).
+- **Rover road:** flown as a surface race in hover mode; there is no separate ground vehicle.
+- **Regional gear:** 8 reward items rather than ~18.
+- **Juno's docking assist** fires in any later session (the plan said "two sessions later").
+- **Express routes** are a fuel saving; there is no separate expedition sector.
