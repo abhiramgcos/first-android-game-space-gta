@@ -98,6 +98,7 @@ export function createWeapons(ctx) {
   const bSize = new Float64Array(BOLT_CAP), bLen = new Float64Array(BOLT_CAP), bSpeed = new Float64Array(BOLT_CAP);
   const bHoming = new Float64Array(BOLT_CAP), bTravel = new Float64Array(BOLT_CAP);
   const bPlayer = new Uint8Array(BOLT_CAP), bSpark = new Uint8Array(BOLT_CAP), bKill = new Uint8Array(BOLT_CAP);
+  const bPierce = new Uint8Array(BOLT_CAP), bIgnore = new Array(BOLT_CAP).fill(null);   // campaign gear: piercing bolts
   const orbs = new Int32Array(BOLT_CAP);          // slots of enemy homing bolts (shootable)
   let nOrb = 0;
   const bOwner = new Array(BOLT_CAP).fill(null), bTarget = new Array(BOLT_CAP).fill(null);
@@ -111,6 +112,7 @@ export function createWeapons(ctx) {
   const mDmg = new Float64Array(MISSILE_CAP), mSplash = new Float64Array(MISSILE_CAP), mSmoke = new Float64Array(MISSILE_CAP);
   const mReacq = new Float64Array(MISSILE_CAP);
   const mTail = new Int32Array(MISSILE_CAP), mPlayer = new Uint8Array(MISSILE_CAP), mSeek = new Uint8Array(MISSILE_CAP);
+  const mRolled = new Uint8Array(MISSILE_CAP);    // campaign gear: point-defense intercept rolled for this missile
   const mOwner = new Array(MISSILE_CAP).fill(null), mTarget = new Array(MISSILE_CAP).fill(null);
   const mActive = new Int32Array(MISSILE_CAP);
   let nM = 0, incoming = 0;
@@ -178,7 +180,7 @@ export function createWeapons(ctx) {
   function releaseBolt(k) {
     const s = bActive[k];
     boltPool.free(s);
-    bOwner[s] = null; bTarget[s] = null;
+    bOwner[s] = null; bTarget[s] = null; bIgnore[s] = null; bPierce[s] = 0;
     if (bPlayer[s] === 0 && bHoming[s] > 0) for (let j = 0; j < nOrb; j++) if (orbs[j] === s) { orbs[j] = orbs[--nOrb]; break; }
     bKill[s] = 0; bHoming[s] = 0;
     bActive[k] = bActive[--nB];
@@ -239,7 +241,8 @@ export function createWeapons(ctx) {
     bOwner[s] = owner || null;
     bPlayer[s] = isPlayer ? 1 : 0;
     bSpark[s] = isPlayer ? (bSize[s] > 1.2 ? 1 : 0) : 2;
-    bKill[s] = 0;
+    bKill[s] = 0; bIgnore[s] = null;
+    bPierce[s] = isPlayer && ctx.gear ? Math.min(8, ctx.gear.K.pierce | 0) : 0;
     if (!isPlayer && bHoming[s] > 0) orbs[nOrb++] = s;
     boltPool.setColor(s, spec.color || (isPlayer ? DEF_PLAYER_BOLT : DEF_ENEMY_BOLT));
     if (s >= boltPool.mesh.count) boltPool.mesh.count = s + 1;
@@ -273,7 +276,7 @@ export function createWeapons(ctx) {
     mOwner[m] = owner || null;
     mTarget[m] = target && target.position ? target : null;
     mSeek[m] = mTarget[m] ? 1 : 0;          // dumb-fired missiles fly straight
-    mPlayer[m] = isPlayer ? 1 : 0;
+    mPlayer[m] = isPlayer ? 1 : 0; mRolled[m] = 0;
     mTail[m] = t;
     bodyPool.setColor(m, isPlayer ? BODY_PLAYER : BODY_ENEMY);
     tailPool.setColor(t, spec.color || (isPlayer ? TAIL_PLAYER : TAIL_ENEMY));
@@ -308,13 +311,16 @@ export function createWeapons(ctx) {
         }
       }
       for (let j = 0; j < ns; j++) { if (enemies.damage) enemies.damage(splashE[j], splashD[j], _boom, 'player'); splashE[j] = null; }
+      if (c.gear) c.gear.onMissileExplode(_boom, dmg, R);            // clusters, stuns, fire
     } else if (player && player.alive !== false && player.position && player.damage) {
+      if (c.gear) c.gear.incomingKind = 'missile';
       if (direct === player) player.damage(dmg, _boom, mOwner[m]);
       else {
         const ex = player.position.x - px, ey = player.position.y - py, ez = player.position.z - pz;
         const d = Math.sqrt(ex * ex + ey * ey + ez * ez) - (player.radius || 2.6);
         if (d < R) player.damage(dmg * 0.6 * (1 - Math.max(0, d) / R), _boom, mOwner[m]);
       }
+      if (c.gear) c.gear.incomingKind = null;
     }
   }
 
@@ -370,7 +376,7 @@ export function createWeapons(ctx) {
         if (elist) {
           for (let j = 0; j < elist.length; j++) {
             const e = elist[j];
-            if (!e || e.alive === false || !e.position) continue;
+            if (!e || e.alive === false || !e.position || e === bIgnore[s]) continue;
             const r = (e.radius || 2) + rad;
             if (segPointDist2(P0, P1, e.position) <= r * r) {
               const t = segEntry(P0, P1, e.position, r);
@@ -431,6 +437,7 @@ export function createWeapons(ctx) {
         const spark = SPARKS[bSpark[s]];
         if (kind === 3) {
           if (bPlayer[s] === 1 && hit.ref != null && world.hitObstacle) world.hitObstacle(hit.ref, bDmg[s], hit.point);
+          if (bPlayer[s] === 1 && c.gear) c.gear.onBoltWorld(hit.point, bDmg[s]);
           if (fx && fx.sparks) fx.sparks(hit.point, hit.normal, spark, 4);
         } else {
           // entry point on the segment
@@ -441,9 +448,15 @@ export function createWeapons(ctx) {
             _n.subVectors(_hp, hitE.position);
             if (_n.lengthSq() < 1e-8) _n.set(-bVel[i3], -bVel[i3 + 1], -bVel[i3 + 2]);
             _n.normalize();
-            if (enemies.damage) enemies.damage(hitE, bDmg[s], _hp, 'player');
+            const dmg = c.gear ? c.gear.onBoltHit(hitE, bDmg[s], _hp) : bDmg[s];   // crits, burn, freeze, chain, splash, lifesteal
+            if (enemies.damage) enemies.damage(hitE, dmg, _hp, 'player');
             if (fx && fx.sparks) fx.sparks(_hp, _n, spark, 5);
             if (hitSfxCd <= 0 && c.audio) { c.audio.play('hit'); hitSfxCd = 0.06; }
+            if (bPierce[s] > 0) {                                          // piercing bolt: keep flying through
+              bPierce[s]--; bIgnore[s] = hitE;
+              writeBolt(s); k++;
+              continue;
+            }
           } else if (kind === 2) {
             const ow = bOwner[s];
             if (ow && ow.position) _o.copy(ow.position);
@@ -495,7 +508,24 @@ export function createWeapons(ctx) {
           mTarget[m] = tg;
         }
       }
-      if (tg && !isPlayer && tg === player) incoming++;
+      if (tg && !isPlayer && tg === player) {
+        incoming++;
+        // campaign countermeasures: one point-defense roll per missile once it closes within 90 m
+        if (c.gear && !mRolled[m] && pAlive) {
+          const dx = mPos[i3] - player.position.x, dy = mPos[i3 + 1] - player.position.y, dz = mPos[i3 + 2] - player.position.z;
+          if (dx * dx + dy * dy + dz * dz < 8100) {
+            mRolled[m] = 1;
+            if (c.gear.interceptRoll()) {
+              _boom.set(mPos[i3], mPos[i3 + 1], mPos[i3 + 2]);
+              if (fx && fx.explosion) fx.explosion(_boom, 0.5, EXPLO_ENEMY);
+              if (fx && fx.sparks) fx.sparks(_boom, null, SPARKS[0], 8);
+              if (boomSfxCd <= 0 && c.audio) { c.audio.play('explosionS'); boomSfxCd = 0.05; }
+              releaseMissile(k);
+              continue;
+            }
+          }
+        }
+      }
 
       // steer toward the lead point, limited by the turn rate
       if (tg && mAge[m] > MISSILE_ARM) {

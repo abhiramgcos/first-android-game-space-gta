@@ -14,8 +14,9 @@ import { pickWeighted, clamp } from '../core/util.js';
 import { UPGRADE_BY_ID, upgradeLabel } from '../game/upgrades.js';
 import { POWERUP_BY_ID, pickPowerup } from '../game/powerups.js';
 
-export const PICKUP_KINDS = ['repair', 'shield', 'missiles', 'energy', 'credits', 'core', 'upgrade', 'power'];
+export const PICKUP_KINDS = ['repair', 'shield', 'missiles', 'energy', 'credits', 'core', 'upgrade', 'power', 'loot'];
 const INFO = {
+  loot:     { color: '#ffffff', glow: [2.5, 2.5, 2.5],   cap: 40, size: 1.9, beacon: true },    // campaign gear / materials, tinted by rarity
   repair:   { color: '#5dff7a', glow: [0.45, 2.6, 0.7],  cap: 24, size: 1.3 },
   shield:   { color: '#4fa8ff', glow: [0.5, 1.4, 3.4],   cap: 24, size: 1.3 },
   missiles: { color: '#ff9a3c', glow: [3.0, 1.3, 0.3],   cap: 24, size: 1.3 },
@@ -146,7 +147,19 @@ function powerGeo() {        // power-up orb: faceted core inside two tilted rin
   }
   return mergeGeometries(parts);
 }
-const BUILDERS = { repair: repairGeo, shield: shieldGeo, missiles: missilesGeo, energy: energyGeo, credits: creditsGeo, core: coreGeo, upgrade: upgradeGeo, power: powerGeo };
+function lootGeo() {         // campaign loot: a bright gem inside a wire cube with corner studs (white: tinted per rarity)
+  const gem = new THREE.OctahedronGeometry(0.62, 0); gem.scale(1, 1.35, 1);
+  const parts = [prep(gem, 1.7, 1.7, 1.7)];
+  const h = 0.82, t = 0.07, L = 1.64;
+  for (const a of [-h, h]) for (const b of [-h, h]) {
+    parts.push(prep(T(box(L, t, t), 0, a, b), 0.9, 0.9, 0.9));
+    parts.push(prep(T(box(t, L, t), a, 0, b), 0.9, 0.9, 0.9));
+    parts.push(prep(T(box(t, t, L), a, b, 0), 0.9, 0.9, 0.9));
+    for (const c of [-h, h]) parts.push(prep(T(box(0.2, 0.2, 0.2), a, b, c), 1.3, 1.3, 1.3));
+  }
+  return mergeGeometries(parts);
+}
+const BUILDERS = { repair: repairGeo, shield: shieldGeo, missiles: missilesGeo, energy: energyGeo, credits: creditsGeo, core: coreGeo, upgrade: upgradeGeo, power: powerGeo, loot: lootGeo };
 
 export function createPickups(ctx) {
   const scene = ctx.scene;
@@ -167,7 +180,8 @@ export function createPickups(ctx) {
   for (let i = 0; i < MAX_PICKUPS; i++) {
     free.push({ kind: '', position: new THREE.Vector3(), velocity: new THREE.Vector3(), life: Infinity, age: 0, phase: 0,
       slot: -1, beacon: -1, pull: 0, attracted: false, settled: false, ground: -Infinity,
-      power: '', netId: 0, claimT: 0, tint: new THREE.Color(1, 1, 1) });
+      power: '', netId: 0, claimT: 0, tint: new THREE.Color(1, 1, 1),
+      item: '', mat: '', n: 0, label: '' });          // 'loot': a gear item id or a material id × n (campaign)
   }
 
   const _p = new THREE.Vector3(), _s = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _c = new THREE.Color();
@@ -224,15 +238,21 @@ export function createPickups(ctx) {
     if (opts && opts.velocity) p.velocity.copy(opts.velocity); else p.velocity.set(0, 0, 0);
     p.life = opts && opts.life > 0 ? opts.life : Infinity;
     p.age = 0; p.phase = rand() * Math.PI * 2; p.pull = 0; p.attracted = false; p.settled = false;
+    if (opts && opts.attract) { p.attracted = true; p.pull = 12; }         // flies straight to the player (salvage loot)
     p.netId = opts && opts.netId ? opts.netId : 0; p.claimT = 0; p.power = '';
+    p.item = ''; p.mat = ''; p.n = 0; p.label = '';
     if (kind === 'power') {
       const w = ctx.world;
       p.power = opts && POWERUP_BY_ID[opts.power] ? opts.power : pickPowerup(rand, w && w.envId, w && w.kind === 'surface' ? 'surface' : 'space');
       const g = POWERUP_BY_ID[p.power].glow; p.tint.setRGB(g[0] * 0.55, g[1] * 0.55, g[2] * 0.55);
+    } else if (kind === 'loot') {
+      p.item = (opts && opts.item) || ''; p.mat = (opts && opts.mat) || ''; p.n = (opts && opts.n) || 1; p.label = (opts && opts.label) || '';
+      _c.set((opts && opts.color) || '#ffffff');
+      p.tint.setRGB(0.25 + _c.r * 1.6, 0.25 + _c.g * 1.6, 0.25 + _c.b * 1.6);
     } else p.tint.setRGB(1, 1, 1);
     p.beacon = INFO[kind].beacon ? beacons.alloc() : -1;
     if (p.beacon >= 0) {
-      beacons.setColor(p.beacon, kind === 'power' ? _c.copy(p.tint).multiplyScalar(0.36) : beaconCol[kind]);
+      beacons.setColor(p.beacon, kind === 'power' || kind === 'loot' ? _c.copy(p.tint).multiplyScalar(0.36) : beaconCol[kind]);
       if (p.beacon >= beacons.mesh.count) beacons.mesh.count = p.beacon + 1;
     }
     if (slot >= pool.mesh.count) pool.mesh.count = slot + 1;
@@ -303,6 +323,17 @@ export function createPickups(ctx) {
 
   function collect(p, c) {
     const pl = c.player;
+    if (p.kind === 'loot' || (p.kind === 'upgrade' && c.campaign)) {   // campaign: gear and materials go to the cargo hold
+      const r = c.campaign ? c.campaign.collectLoot(p) : null;
+      if (c.audio) c.audio.play('upgrade');
+      if (c.fx && c.fx.sparks) c.fx.sparks(p.position, UP, _c.copy(p.tint), 16);
+      if (c.fx && c.fx.shockwave) c.fx.shockwave(p.position, 0.7, _c.copy(p.tint));
+      const e = payloads[payIdx = (payIdx + 1) & 3];
+      e.kind = p.kind; e.position.copy(p.position); e.label = r ? r.label : ''; e.color = r ? r.color : '#ffffff';
+      e.credits = 0; e.score = 60;
+      if (c.events) c.events.emit('pickupCollected', e);
+      return;
+    }
     if (p.kind === 'power') {
       const P = POWERUP_BY_ID[p.power];
       if (p.netId) { if (c.onClaimItem) c.onClaimItem(p.netId); return; }     // Arena: the server decides who got it

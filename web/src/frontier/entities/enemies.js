@@ -4,7 +4,7 @@
 // and one InstancedPool per mesh kind → 10 draw calls in total (drone, fighter, gunship, tank hull, tank turret,
 // turret base, turret head (also the carrier's hardpoints), generator, generator shield, carrier).
 import * as THREE from 'three/webgpu';
-import { attribute, instanceColor, vec3, float, time, normalView, positionViewDirection, positionLocal, abs, dot, sin } from 'three/tsl';
+import { attribute, instanceColor, instanceIndex, vec3, float, time, normalView, positionViewDirection, positionLocal, abs, dot, sin } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { InstancedPool } from '../core/pool.js';
 import { mulberry32, leadTarget, swapRemove, clamp, damp, wrapAngle, TAU } from '../core/util.js';
@@ -20,8 +20,15 @@ const WHITE = new THREE.Color(1, 1, 1);
 const BOLT_RED = new THREE.Color(5.0, 0.42, 0.5);
 const BOLT_ORANGE = new THREE.Color(5.0, 1.65, 0.3);
 const BOLT_HOMING = new THREE.Color(5.0, 0.9, 0.25);
+const BOLT_FIRE = new THREE.Color(5.0, 1.6, 0.25);
+const BOLT_GOLD = new THREE.Color(5.0, 3.4, 0.6);
+const BOLT_ACID = new THREE.Color(1.1, 4.6, 0.55);
+const BOLT_PRISM = new THREE.Color(1.6, 2.6, 5.0);
 const FX_MAGENTA = new THREE.Color(1.0, 0.31, 0.85);
+const FX_CREATURE = { drake: new THREE.Color(3.2, 1.2, 0.3), goldDrake: new THREE.Color(3.6, 2.6, 0.6), leviathan: new THREE.Color(1.0, 1.4, 3.6),
+  swarmer: new THREE.Color(1.2, 3.2, 0.5), stalker: new THREE.Color(2.4, 1.6, 0.6), sentinel: new THREE.Color(1.4, 2.4, 4.0) };
 const FX_DEBRIS = new THREE.Color(0.32, 0.27, 0.24);
+const FX_RAM = new THREE.Color(3.4, 2.6, 0.8);
 const FX_SPARK = new THREE.Color(1.0, 0.6, 0.3);
 
 // AI states
@@ -59,8 +66,39 @@ const DEF = {
     radius: 30, hp: 2000, score: 3000, credits: 250, drop: 1, fx: 6, debris: 26, big: true, kind: 'air',
     cruise: 15, dash: 22, turn: 0.12, accel: 0.25, sep: 0, minAlt: 60, bankK: 0, spin: 0, contact: 20,
     gun: { speed: 300, damage: 7, life: 3.2, size: 1.4, color: BOLT_RED, cooldown: 1.5, range: 950, inacc: 0.06, aimTurn: 1.1 }
+  },
+  // ---- monsters (campaign). bite: contact damage on a cooldown instead of a ram bump ----
+  drake: {          // Ember Drake: fighter-style attack runs, fire breath at close range
+    radius: 5, hp: 150, score: 320, credits: 30, drop: 0.3, fx: 2.0, debris: 8, big: false, kind: 'air', creature: true, bite: true,
+    cruise: 70, dash: 116, turn: 1.55, accel: 1.0, sep: 30, minAlt: 24, bankK: 0.7, spin: 0, contact: 16,
+    gun: { speed: 175, damage: 4.5, life: 0.8, size: 2.1, color: BOLT_FIRE, cooldown: 3.0, burst: 9, gap: 0.065, range: 240, inacc: 0.11, cone: 0.5 }
+  },
+  goldDrake: {      // Golden Drake / Aurelion: circles at range, sweeping breath, solar orbs, calls drakes
+    radius: 11, hp: 2600, score: 4000, credits: 400, drop: 1, fx: 5, debris: 22, big: true, kind: 'air', creature: true, bite: true,
+    cruise: 58, dash: 100, turn: 0.85, accel: 0.6, sep: 0, minAlt: 45, bankK: 0.5, spin: 0, contact: 28,
+    gun: { speed: 190, damage: 6, life: 1.15, size: 3.0, color: BOLT_GOLD, cooldown: 2.6, burst: 14, gap: 0.05, range: 440, inacc: 0.1, cone: 0.7 }
+  },
+  leviathan: {      // Void Leviathan: circles, lunges to bite, spits homing acid. Only the head can be hit
+    radius: 7, hp: 700, score: 900, credits: 80, drop: 0.6, fx: 3, debris: 14, big: true, kind: 'air', creature: true, bite: true,
+    cruise: 44, dash: 128, turn: 1.15, accel: 0.9, sep: 60, minAlt: 4, bankK: 0, spin: 0, contact: 30,
+    gun: { speed: 150, damage: 12, life: 4.5, size: 2.6, color: BOLT_ACID, cooldown: 3.4, range: 650, inacc: 0.05, cone: 0.9 }
+  },
+  swarmer: {        // Hive Swarmer: weaving packs that bite and dart away
+    radius: 1.5, hp: 12, score: 40, credits: 3, drop: 0.04, fx: 0.6, debris: 3, big: false, kind: 'air', creature: true, bite: true,
+    cruise: 66, dash: 112, turn: 3.2, accel: 2.0, sep: 7, minAlt: 6, bankK: 0, spin: 0, contact: 6
+  },
+  stalker: {        // Stalker: ground predator, spits acid, pounces
+    radius: 3.2, hp: 110, score: 180, credits: 16, drop: 0.3, fx: 1.4, debris: 7, big: false, kind: 'ground', creature: true, bite: true,
+    cruise: 24, dash: 34, turn: 2.4, hover: 1.6, contact: 18,
+    gun: { speed: 200, damage: 7, life: 2.5, size: 1.6, color: BOLT_ACID, cooldown: 2.6, range: 420, inacc: 0.05, aimTurn: 3 }
+  },
+  sentinel: {       // Choir Sentinel: hovering crystal, prism bursts, blinks away when hurt
+    radius: 4, hp: 230, score: 300, credits: 28, drop: 0.35, fx: 2, debris: 10, big: false, kind: 'air', creature: true,
+    cruise: 12, dash: 18, turn: 1.0, accel: 1, sep: 40, minAlt: 14, bankK: 0, spin: 0, contact: 10,
+    gun: { speed: 420, damage: 6, life: 2.0, size: 1.3, color: BOLT_PRISM, cooldown: 2.2, burst: 3, gap: 0.09, range: 650, inacc: 0.03, cone: 1.2 }
   }
 };
+const LEV_SEGS = 14, LEV_GAP = 6.2;
 for (const k in DEF) {
   const g = DEF[k].gun;
   if (g) { g.cosCone = Math.cos(g.cone || 0.3); g.cosWide = Math.cos((g.cone || 0.3) * 1.7); }
@@ -262,6 +300,139 @@ function buildCarrier() {        // boss, length ≈ 60
   return merge(L);
 }
 
+// ---------------------------------------------------------------- monster geometry (campaign)
+// Same vertex layout as the machines plus a per-vertex 'flap' weight: the creature material bobs those vertices up and
+// down (wing beats, walking legs). flap: k × (|x| − root) for wings; flapC: a constant (legs alternate by sign).
+function addF(L, geo, albedo, glow, o = EMPTY) {
+  const n0 = L.length;
+  add(L, geo, albedo, glow, o);
+  const g = L[n0], pos = g.attributes.position, n = pos.count, fl = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    if (o.flap) fl[i] = o.flap * Math.max(0, Math.abs(pos.getX(i)) - (o.root || 0));
+    else if (o.flapC) fl[i] = o.flapC;
+  }
+  g.setAttribute('flap', new THREE.BufferAttribute(fl, 1));
+}
+function wingMembrane(s, pts) {   // flat polygon in the x/z plane (pts: [x, z] pairs, x mirrored by s)
+  const sh = new THREE.Shape();
+  sh.moveTo(s * pts[0], pts[1]);
+  for (let i = 2; i < pts.length; i += 2) sh.lineTo(s * pts[i], pts[i + 1]);
+  sh.closePath();
+  const g = new THREE.ShapeGeometry(sh);
+  g.rotateX(H);                   // shape (x, y) → (x, 0, y)
+  return g;
+}
+function buildDrake(gold) {      // length ≈ 16, wingspan ≈ 23 (gold: built 2.1× larger)
+  const L = [], k = gold ? 2.1 : 1;
+  const SC = gold ? [0.6, 0.4, 0.07] : [0.3, 0.06, 0.035], SC2 = gold ? [0.82, 0.6, 0.14] : [0.42, 0.1, 0.05];
+  const BEL = gold ? [0.9, 0.7, 0.24] : [0.55, 0.22, 0.08], MEM = gold ? [0.5, 0.33, 0.08] : [0.24, 0.045, 0.035];
+  const GL = gold ? [3.6, 2.6, 0.5] : [3.4, 1.0, 0.15], EYE = gold ? [4.6, 4.3, 2.4] : [4.4, 3.2, 0.3];
+  const P3 = (x, y, z) => [x * k, y * k, z * k];
+  addF(L, new THREE.SphereGeometry(1.6 * k, 9, 7), SC, NOG, { s: [1.05, 0.9, 2.6] });
+  addF(L, new THREE.BoxGeometry(0.5 * k, 0.1 * k, 5.5 * k), BEL, sc(GL, 0.35), { p: P3(0, -1.35, 0.2) });
+  addF(L, new THREE.CylinderGeometry(0.62 * k, 0.85 * k, 3.2 * k, 7), SC2, NOG, { p: P3(0, 0.55, -4.6), r: [-H + 0.35, 0, 0] });
+  addF(L, new THREE.ConeGeometry(0.85 * k, 2.8 * k, 6), SC, NOG, { p: P3(0, 1.25, -7.4), r: [-H + 0.08, 0, 0] });
+  addF(L, new THREE.BoxGeometry(1.2 * k, 0.7 * k, 1.4 * k), SC2, NOG, { p: P3(0, 1.25, -6.4) });
+  addF(L, new THREE.BoxGeometry(0.9 * k, 0.22 * k, 2.0 * k), BEL, sc(GL, 0.55), { p: P3(0, 0.85, -7.3), r: [0.12, 0, 0] });
+  for (let s = -1; s <= 1; s += 2) {
+    addF(L, new THREE.OctahedronGeometry(0.2 * k, 0), [0.6, 0.5, 0.1], EYE, { p: P3(s * 0.45, 1.55, -6.9) });
+    addF(L, new THREE.ConeGeometry(0.16 * k, 1.8 * k, 5), SC2, NOG, { p: P3(s * 0.45, 1.95, -5.7), r: [0.95, 0, s * 0.25] });
+    addF(L, new THREE.BoxGeometry(0.35 * k, 1.4 * k, 0.5 * k), SC2, NOG, { p: P3(s * 0.9, -1.4, 1.6), r: [0.6, 0, 0], flapC: s * 0.12 * k });
+  }
+  for (let i = 0; i < 6; i++) addF(L, new THREE.ConeGeometry(0.22 * k, (0.9 - i * 0.08) * k, 4), SC2, sc(GL, gold ? 0.2 : 0), { p: P3(0, 1.35 - i * 0.05, -2.6 + i * 1.1), r: [0.5, 0, 0] });
+  for (let i = 0; i < 5; i++) {
+    const r0 = 0.85 - i * 0.15;
+    addF(L, new THREE.CylinderGeometry(r0 * 0.75 * k, r0 * k, 1.8 * k, 6), SC, NOG, { p: P3(0, 0.1 + i * 0.12, 3.4 + i * 1.6), r: [H + 0.06, 0, 0], flapC: (i - 1) * 0.06 * k });
+  }
+  addF(L, new THREE.ConeGeometry(0.5 * k, 1.4 * k, 4), SC2, sc(GL, 0.4), { p: P3(0, 0.75, 11.6), r: [H, 0, 0], s: [1.6, 0.3, 1], flapC: 0.3 * k });
+  for (let s = -1; s <= 1; s += 2) {
+    const root = 1.1 * k, fk = 0.42;
+    addF(L, new THREE.CylinderGeometry(0.14 * k, 0.24 * k, 10.5 * k, 5), SC2, NOG, { p: P3(s * 6.2, 1.05, -0.9), r: [0, 0.1 * s, s * (H + 0.08)], flap: fk, root });
+    addF(L, wingMembrane(s, [1.1 * k, -1.6 * k, 11.2 * k, -1.2 * k, 9.4 * k, 1.2 * k, 6.4 * k, 2.6 * k, 3.4 * k, 2.1 * k, 1.1 * k, 2.6 * k]), MEM, sc(GL, 0.1), { p: P3(0, 1.0, 0), flap: fk, root });
+    for (let f = 0; f < 3; f++) {   // glowing finger bones across the membrane
+      const tx = (6.4 + f * 1.6) * k, tz = (1.9 - f * 0.9) * k, mx = (1.1 * k + tx) / 2, mz = (-1.2 * k + tz) / 2, len = Math.hypot(tx - 1.1 * k, tz + 1.2 * k);
+      addF(L, new THREE.BoxGeometry(len, 0.07 * k, 0.12 * k), SC2, sc(GL, 0.3), { p: [s * mx, 1.04 * k, mz], r: [0, -s * Math.atan2(tz + 1.2 * k, tx - 1.1 * k), 0], flap: fk, root });
+    }
+  }
+  return merge(L);
+}
+function buildLevHead() {        // leviathan head (origin = collision centre, radius ≈ 7)
+  const L = [];
+  const HIDE = [0.06, 0.07, 0.14], HIDE2 = [0.1, 0.12, 0.22], GL = [0.7, 1.6, 3.6], FANG = [0.75, 0.75, 0.68];
+  addF(L, new THREE.SphereGeometry(4.2, 10, 8), HIDE, NOG, { s: [1, 0.78, 1.55] });
+  addF(L, new THREE.ConeGeometry(2.6, 5.5, 8), HIDE2, NOG, { p: [0, 0.8, -7.2], r: [-H, 0, 0], s: [1, 0.55, 1] });
+  addF(L, new THREE.ConeGeometry(2.2, 4.6, 8), HIDE, NOG, { p: [0, -1.4, -6.6], r: [-H - 0.22, 0, 0], s: [1, 0.45, 1], flapC: -0.35 });   // working jaw
+  for (let s = -1; s <= 1; s += 2) {
+    addF(L, new THREE.OctahedronGeometry(0.5, 0), [0.2, 0.3, 0.5], [1.2, 3.6, 4.0], { p: [s * 2.1, 1.2, -4.6] });
+    for (let i = 0; i < 3; i++) addF(L, new THREE.ConeGeometry(0.22, 1.2, 4), FANG, NOG, { p: [s * (0.7 + i * 0.5), -0.5, -8.0 + i * 0.9], r: [PI, 0, 0] });
+    addF(L, new THREE.ConeGeometry(0.9, 4.2, 4), HIDE2, sc(GL, 0.15), { p: [s * 3.4, 1.6, 2.2], r: [1.25, 0, -s * 0.9] });   // frills
+  }
+  addF(L, new THREE.BoxGeometry(0.4, 0.15, 6), HIDE2, sc(GL, 0.4), { p: [0, 3.15, -0.5] });
+  return merge(L);
+}
+function buildLevSeg() {         // one body segment (unit scale ≈ head size); dorsal fin + glowing side spots
+  const L = [];
+  const HIDE = [0.06, 0.07, 0.14], HIDE2 = [0.11, 0.12, 0.24], GL = [0.7, 1.6, 3.6];
+  addF(L, new THREE.SphereGeometry(3.6, 9, 7), HIDE, NOG, { s: [1, 0.85, 1.35] });
+  addF(L, new THREE.ConeGeometry(0.7, 3.2, 4), HIDE2, NOG, { p: [0, 3.8, 0.6], r: [0.5, 0, 0], s: [0.4, 1, 1] });
+  for (let s = -1; s <= 1; s += 2) {
+    addF(L, new THREE.OctahedronGeometry(0.45, 0), [0.2, 0.3, 0.5], GL, { p: [s * 3.3, 0.6, 0] });
+    addF(L, new THREE.ConeGeometry(0.6, 2.6, 4), HIDE2, NOG, { p: [s * 3.4, -1.2, 1.2], r: [1.3, 0, -s * 1.1], s: [0.5, 1, 1] });
+  }
+  return merge(L);
+}
+function buildSwarmer() {        // bug, length ≈ 2.8: carapace, glowing abdomen, two buzzing wing pairs
+  const L = [];
+  const SH = [0.1, 0.24, 0.06], SH2 = [0.16, 0.34, 0.08], GL = [1.2, 3.4, 0.4], WING = [0.35, 0.5, 0.42];
+  addF(L, new THREE.SphereGeometry(0.62, 7, 5), SH, NOG, { s: [1, 0.85, 1.4] });
+  addF(L, new THREE.SphereGeometry(0.55, 7, 5), SH2, sc(GL, 0.8), { p: [0, -0.05, 1.15], s: [1, 0.9, 1.5] });
+  addF(L, new THREE.SphereGeometry(0.38, 6, 4), SH2, NOG, { p: [0, 0.05, -0.95] });
+  for (let s = -1; s <= 1; s += 2) {
+    addF(L, new THREE.OctahedronGeometry(0.11, 0), [0.4, 0.1, 0.1], [4.0, 0.6, 0.4], { p: [s * 0.2, 0.18, -1.25] });
+    addF(L, new THREE.ConeGeometry(0.06, 0.6, 3), SH2, NOG, { p: [s * 0.14, -0.15, -1.45], r: [-H - 0.4, 0, s * 0.3] });
+    addF(L, wingMembrane(s, [0.3, -0.5, 2.1, -0.75, 2.2, -0.2, 0.3, 0.1]), WING, [0.15, 0.4, 0.2], { p: [0, 0.4, 0], flap: 0.7, root: 0.3 });
+    addF(L, wingMembrane(s, [0.3, 0.15, 1.7, 0.2, 1.6, 0.65, 0.3, 0.5]), WING, [0.15, 0.4, 0.2], { p: [0, 0.38, 0], flap: -0.7, root: 0.3 });
+  }
+  return merge(L);
+}
+function buildStalker() {        // six-legged ground predator, length ≈ 7 (ground at y ≈ −1.6)
+  const L = [];
+  const HIDE = [0.3, 0.22, 0.13], HIDE2 = [0.2, 0.15, 0.09], CLAW = [0.85, 0.82, 0.7], EYE = [4.2, 1.4, 0.2];
+  addF(L, new THREE.SphereGeometry(1.5, 8, 6), HIDE, NOG, { s: [1.15, 0.75, 2.0], p: [0, 0.3, 0.6] });
+  addF(L, new THREE.SphereGeometry(1.0, 7, 5), HIDE2, NOG, { s: [1, 0.8, 1.2], p: [0, 0.5, -2.4] });
+  for (let i = 0; i < 5; i++) addF(L, new THREE.ConeGeometry(0.22, 0.9, 4), HIDE2, NOG, { p: [0, 1.3, -1 + i * 0.75], r: [0.4, 0, 0] });
+  for (let s = -1; s <= 1; s += 2) {
+    addF(L, new THREE.OctahedronGeometry(0.14, 0), [0.5, 0.2, 0.1], EYE, { p: [s * 0.4, 0.8, -3.2] });
+    addF(L, new THREE.ConeGeometry(0.16, 1.4, 4), CLAW, NOG, { p: [s * 0.5, 0.1, -3.6], r: [-H - 0.2, 0, -s * 0.5] });   // mandibles
+    for (let j = 0; j < 3; j++) {
+      const z = -1.2 + j * 1.5, sg = ((j & 1) ? 1 : -1) * s;
+      addF(L, new THREE.BoxGeometry(2.0, 0.22, 0.24), HIDE2, NOG, { p: [s * 1.9, 0.3, z], r: [0, 0, -s * 0.45], flapC: sg * 0.35 });
+      addF(L, new THREE.BoxGeometry(0.2, 1.8, 0.2), CLAW, NOG, { p: [s * 2.8, -0.6, z], r: [0, 0, s * 0.18], flapC: sg * 0.35 });
+    }
+  }
+  return merge(L);
+}
+function buildSentinel() {       // crystal sentinel: tall prism core, six orbiting shards, glowing heart
+  const L = [];
+  const CR = [0.34, 0.3, 0.55], CR2 = [0.5, 0.45, 0.75], GL = [1.6, 2.4, 4.0];
+  addF(L, new THREE.OctahedronGeometry(1.6, 0), CR, sc(GL, 0.12), { s: [1, 2.4, 1] });
+  addF(L, new THREE.OctahedronGeometry(0.75, 0), [0.6, 0.7, 1], GL);
+  for (let i = 0; i < 6; i++) {
+    const a = i * PI / 3, r = 3.0;
+    addF(L, new THREE.OctahedronGeometry(0.55, 0), CR2, sc(GL, 0.25), { p: [Math.cos(a) * r, (i & 1 ? 0.8 : -0.8), Math.sin(a) * r], s: [0.6, 1.6, 0.6], flapC: (i & 1 ? 0.25 : -0.25) });
+  }
+  addF(L, new THREE.TorusGeometry(3.0, 0.06, 3, 24), CR2, sc(GL, 0.5), { r: [H, 0, 0] });
+  return merge(L);
+}
+
+function makeCreatureMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.62, metalness: 0.12, side: THREE.DoubleSide });
+  m.emissiveNode = attribute('glow', 'vec3').add(instanceColor.sub(vec3(1, 1, 1)).max(vec3(0, 0, 0)).mul(0.3));
+  // wing beats / walking legs: world-space bob by the per-vertex 'flap' weight (each instance on its own phase)
+  m.positionNode = positionLocal.add(vec3(0, sin(time.mul(7.5).add(float(instanceIndex).mul(1.9))).mul(attribute('flap', 'float')), 0));
+  return m;
+}
+
 function makeHullMaterial() {
   const m = new THREE.MeshStandardNodeMaterial({ vertexColors: true, flatShading: true, roughness: 0.55, metalness: 0.3 });
   // HDR accents from the per-vertex 'glow' attribute; instance colours > 1 (hit flash) add a white-hot glow.
@@ -324,6 +495,8 @@ export function createEnemies(ctx) {
     if (g) specs[k] = { speed: g.speed, damage: g.damage, life: g.life, color: g.color, size: g.size, homing: 0, target: null };
   }
   const homingSpec = { speed: 150, damage: 10, life: 5.5, color: BOLT_HOMING, size: 2.2, homing: 0.55, target: null };
+  const orbSpec = { speed: 135, damage: 12, life: 6, color: BOLT_GOLD, size: 3.2, homing: 0.5, target: null };       // Golden Drake solar orbs
+  const acidSpec = { speed: 150, damage: 12, life: 4.5, color: BOLT_ACID, size: 2.6, homing: 0.45, target: null };   // leviathan acid
   const missileSpec = { speed: 70, maxSpeed: 175, accel: 120, turnRate: 1.5, damage: 14, splash: 8, life: 7, color: BOLT_HOMING };
   function applyDifficulty(d) {
     d = d > 0 ? d : 0;
@@ -342,6 +515,7 @@ export function createEnemies(ctx) {
       s.damage = g.damage * dmgMul;
     }
     homingSpec.damage = 10 * dmgMul;
+    orbSpec.damage = 12 * dmgMul; acidSpec.damage = 12 * dmgMul;
     missileSpec.damage = 14 * dmgMul;
     missileSpec.maxSpeed = Math.min(220, 175 + 8 * d);
   }
@@ -351,7 +525,8 @@ export function createEnemies(ctx) {
   group.name = 'enemies';
   if (ctx.scene) ctx.scene.add(group);
   const hullMat = makeHullMaterial(), shieldMat = makeShieldMaterial();
-  const mk = (geo, mat, cap, name) => new InstancedPool(geo, mat, cap, { colors: true, parent: group, name });
+  // pools trim their draw count to the live instances: types that are not around cost nothing on the GPU
+  const mk = (geo, mat, cap, name) => new InstancedPool(geo, mat, cap, { colors: true, parent: group, name, trim: true });
   const P = {
     drone: mk(buildDrone(), hullMat, 48, 'enemy-drone'),
     fighter: mk(buildFighter(), hullMat, 32, 'enemy-fighter'),
@@ -364,7 +539,18 @@ export function createEnemies(ctx) {
     shield: mk(new THREE.SphereGeometry(1, 20, 14), shieldMat, 10, 'enemy-shield'),
     carrier: mk(buildCarrier(), hullMat, 2, 'enemy-carrier')
   };
-  const pools = [P.drone, P.fighter, P.gunship, P.tank, P.tankTurret, P.turret, P.turretHead, P.generator, P.shield, P.carrier];
+  // monsters: one shared creature material (wing beats via the 'flap' attribute)
+  let creatureMat = null;
+  const mkC = (build, cap, name) => { if (!creatureMat) creatureMat = makeCreatureMaterial(); return mk(build(), creatureMat, cap, name); };
+  P.drake = mkC(() => buildDrake(false), 12, 'monster-drake');
+  P.goldDrake = mkC(() => buildDrake(true), 2, 'monster-gold-drake');
+  P.leviathan = mkC(buildLevHead, 4, 'monster-leviathan');
+  P.levSeg = mkC(buildLevSeg, 4 * LEV_SEGS, 'monster-leviathan-body');
+  P.swarmer = mkC(buildSwarmer, 36, 'monster-swarmer');
+  P.stalker = mkC(buildStalker, 12, 'monster-stalker');
+  P.sentinel = mkC(buildSentinel, 12, 'monster-sentinel');
+  const pools = [P.drone, P.fighter, P.gunship, P.tank, P.tankTurret, P.turret, P.turretHead, P.generator, P.shield, P.carrier,
+    P.drake, P.goldDrake, P.leviathan, P.levSeg, P.swarmer, P.stalker, P.sentinel];
   const SECOND = { tank: P.tankTurret, turret: P.turretHead, generator: P.shield };
 
   // ---------- world helpers ----------
@@ -442,7 +628,9 @@ export function createEnemies(ctx) {
       flash: 0, smokeT: 0, aiAcc: 0, losT: 0, los: false, obsT: 0, nearObs: false, avoid: new THREE.Vector3(), minAlt: def.minAlt || 0,
       anchor: new THREE.Vector3(), hasAnchor: false, patrolR: 110, leash: 0, wanderA: 0, wp: new THREE.Vector3(), idleA: 0,
       strafeSign: 1, weave: 0, bob: 0, spin: 0, bumpT: 0, distP: 0, netT: 0,
-      hps: null, launchT: 6, children: 0, launchSide: 1, parent: null, cause: null
+      hps: null, launchT: 6, children: 0, launchSide: 1, parent: null, cause: null,
+      // campaign: visual scale (bosses), status effects (entities/gear.js), monster state
+      scale: 1, burnT: 0, burnDps: 0, slowT: 0, slowK: 0, segs: null, air: false, leapT: 3, blinkT: 0, orbT: 5, summonT: 18, boss: false, bossName: ''
     };
   }
 
@@ -471,6 +659,17 @@ export function createEnemies(ctx) {
     }
     const e = makeEnemy(type, def);
     e.slot = slot; e.slot2 = slot2; e.hps = hps;
+    if (opts.scale > 0) { e.scale = opts.scale; e.radius = def.radius * opts.scale; }
+    if (opts.boss) { e.boss = true; e.bossName = opts.bossName || ''; }
+    if (type === 'leviathan') {                    // body segments trail behind the head (visual only: hit the head)
+      e.segs = [];
+      for (let i = 0; i < LEV_SEGS; i++) {
+        const s = P.levSeg.alloc();
+        if (s < 0) break;
+        P.levSeg.setColor(s, WHITE);
+        e.segs.push({ slot: s, pos: new THREE.Vector3(), q: new THREE.Quaternion(), k: (1 - i / LEV_SEGS * 0.62) });
+      }
+    }
     pool.setColor(slot, WHITE);
     if (pool2) pool2.setColor(slot2, WHITE);
     if (hps) for (let i = 0; i < hps.length; i++) P.turretHead.setColor(hps[i].slot, WHITE);
@@ -510,8 +709,9 @@ export function createEnemies(ctx) {
     else if (def.kind === 'ground') { e.anchor.copy(e.position); e.hasAnchor = true; }
     if (opts.patrolRadius) e.patrolR = opts.patrolRadius;
     if (opts.leash) e.leash = opts.leash;
-    if (type === 'fighter' && e.hasAnchor && !e.aggro) e.state = PATROL;
-    if (type === 'tank') { e.yaw = Math.atan2(-e.fwd.x, -e.fwd.z); e.stateT = 0; }
+    if ((type === 'fighter' || type === 'drake' || type === 'swarmer') && e.hasAnchor && !e.aggro) e.state = PATROL;
+    if (type === 'tank' || type === 'stalker') { e.yaw = Math.atan2(-e.fwd.x, -e.fwd.z); e.stateT = 0; }
+    if (type === 'sentinel' && !e.hasAnchor) { e.anchor.copy(e.position); e.hasAnchor = true; }
     if (type === 'turret' || type === 'tank') { e.aim.copy(e.fwd); }
     // speed / velocity
     if (def.kind === 'air') {
@@ -532,6 +732,9 @@ export function createEnemies(ctx) {
     }
     if (type === 'carrier') e.launchT = 5 + rnd() * 2;
     if (type === 'generator') updateShield(e);
+    if (e.segs) {                                  // lay the body out behind the head
+      for (let i = 0; i < e.segs.length; i++) e.segs[i].pos.copy(e.position).addScaledVector(e.fwd, -(i + 1) * LEV_GAP * e.scale);
+    }
     list.push(e);
     writeVisual(e);
     commit();
@@ -556,15 +759,28 @@ export function createEnemies(ctx) {
         P.generator.setTransform(e.slot, e.position, e.quaternion, 1);
         P.shield.setTransform(e.slot2, e.position, null, SHIELD_R * (1 + 0.012 * Math.sin(e.spin * 5)));
         break;
+      case 'drake': case 'goldDrake': case 'swarmer': case 'stalker':
+        P[e.type].setTransform(e.slot, e.position, e.quaternion, e.scale);
+        break;
+      case 'sentinel':
+        _qb.setFromAxisAngle(UP, e.spin);
+        P.sentinel.setTransform(e.slot, e.position, _qb, e.scale);
+        break;
+      case 'leviathan': {
+        P.leviathan.setTransform(e.slot, e.position, e.quaternion, e.scale);
+        const sg = e.segs;
+        if (sg) for (let i = 0; i < sg.length; i++) P.levSeg.setTransform(sg[i].slot, sg[i].pos, sg[i].q, e.scale * sg[i].k);
+        break;
+      }
       case 'carrier': {
-        P.carrier.setTransform(e.slot, e.position, e.quaternion, 1);
+        P.carrier.setTransform(e.slot, e.position, e.quaternion, e.scale);
         const hps = e.hps;
         for (let i = 0; i < hps.length; i++) {
           const h = hps[i];
-          h.pivot.copy(h.local).applyQuaternion(e.quaternion).add(e.position);
+          h.pivot.copy(h.local).multiplyScalar(e.scale).applyQuaternion(e.quaternion).add(e.position);
           h.up.set(0, h.upSign, 0).applyQuaternion(e.quaternion);
           lookQuat(h.q, h.aim, h.up);
-          P.turretHead.setTransform(h.slot, h.pivot, h.q, CARRIER_HEAD_SCALE);
+          P.turretHead.setTransform(h.slot, h.pivot, h.q, CARRIER_HEAD_SCALE * e.scale);
         }
         break;
       }
@@ -582,11 +798,13 @@ export function createEnemies(ctx) {
     if (e.type === 'generator') updateShield(e);
     else if (e.slot2 >= 0) SECOND[e.type].setColor(e.slot2, _col);
     if (e.hps) for (let i = 0; i < e.hps.length; i++) P.turretHead.setColor(e.hps[i].slot, _col);
+    if (e.segs) for (let i = 0; i < e.segs.length; i++) P.levSeg.setColor(e.segs[i].slot, _col);
   }
   function releaseVisuals(e) {
     if (e.slot >= 0) { P[e.type].free(e.slot); e.slot = -1; }
     if (e.slot2 >= 0) { SECOND[e.type].free(e.slot2); e.slot2 = -1; }
     if (e.hps) { for (let i = 0; i < e.hps.length; i++) P.turretHead.free(e.hps[i].slot); e.hps.length = 0; }
+    if (e.segs) { for (let i = 0; i < e.segs.length; i++) P.levSeg.free(e.segs[i].slot); e.segs.length = 0; }
   }
   function commit() { for (let i = 0; i < pools.length; i++) pools[i].commit(); }
 
@@ -1009,14 +1227,16 @@ export function createEnemies(ctx) {
     return false;
   }
   function thinkTank(e, dt, dist) {
-    const def = e.def, gun = def.gun, p = e.position;
+    const def = e.def, gun = def.gun, p = e.position, spec = specs[e.type];
+    if (e.type === 'stalker') { e.pivot.copy(p); e.pivot.y += 0.6; }      // no turret: it spits from the head
     e.stateT -= dt;
     let dx, dz, spT = def.cruise * spdMul;
     const pdx = PP.x - p.x, pdz = PP.z - p.z, d2 = Math.sqrt(pdx * pdx + pdz * pdz);
     if (plOK && surface && (d2 < 560 || e.aggro) && d2 < 1100) {
       e.aggro = true;
-      if (d2 > 240) { dx = pdx; dz = pdz; }
-      else if (d2 < 110) { dx = -pdx; dz = -pdz; }
+      const far = e.type === 'stalker' ? 60 : 240, near = e.type === 'stalker' ? 22 : 110;   // stalkers close in to pounce
+      if (d2 > far) { dx = pdx; dz = pdz; if (e.type === 'stalker') spT = def.dash * spdMul; }
+      else if (d2 < near) { dx = -pdx; dz = -pdz; }
       else { dx = -pdz * e.strafeSign + pdx * 0.15; dz = pdx * e.strafeSign + pdz * 0.15; spT *= 0.7; }
       if (e.stateT <= 0) { e.strafeSign = -e.strafeSign; e.stateT = 5 + rnd() * 5; }
     } else {
@@ -1066,15 +1286,15 @@ export function createEnemies(ctx) {
     // turret
     e.fireT -= dt;
     if (plOK && dist < gun.range + 200) {
-      const c = aimHead(e, dt, specs.tank, gun.aimTurn);
+      const c = aimHead(e, dt, spec, gun.aimTurn);
       e.losT -= dt;
       if (e.losT <= 0) { e.losT = 0.3 + rnd() * 0.15; e.los = dist < gun.range + 60 && hasLOS(e.pivot); }
       if (e.fireT <= 0 && e.los && dist < gun.range && c > 0.996) {
         e.fireT = gun.cooldown / fireMul * (0.8 + rnd() * 0.4);
-        _mz.set(0, 0.45, -4.95).applyQuaternion(e.headQ).add(e.pivot);
+        _mz.set(0, 0.45, e.type === 'stalker' ? -3.4 : -4.95).applyQuaternion(e.headQ).add(e.pivot);
         _dir2.copy(e.aim);
         jitter(_dir2, gun.inacc * accMul);
-        emitBolt(e, _mz, _dir2, specs.tank, true);
+        emitBolt(e, _mz, _dir2, spec, true);
       }
     } else {
       _dir.copy(e.fwd);
@@ -1083,10 +1303,268 @@ export function createEnemies(ctx) {
     }
   }
 
+  // ---------- monsters ----------
+  // fire breath: a short burst of slow, fat fire bolts that fan out from the jaw
+  function breath(e, dt, dist, canFire, jawZ, fan) {
+    const gun = e.def.gun, spec = specs[e.type];
+    e.fireT -= dt;
+    if (e.burstLeft > 0) {
+      e.burstT -= dt;
+      if (e.burstT <= 0) {
+        e.burstT += gun.gap; e.burstLeft--;
+        const kk = e.scale * (e.type === 'goldDrake' ? 2.1 : 1);
+        localToWorld(e, 0, 1.0 * kk, jawZ * kk, _mz);
+        _dir.subVectors(PP, _mz).normalize();
+        if (_dir.dot(e.fwd) < 0.3) _dir.copy(e.fwd);
+        _right.crossVectors(e.fwd, UP);
+        if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+        _right.normalize();
+        _dir.addScaledVector(_right, Math.sin(e.burstLeft * 1.7) * fan);
+        jitter(_dir, gun.inacc * accMul);
+        emitBolt(e, _mz, _dir, spec, e.burstLeft % 3 === 0);
+      }
+    } else if (canFire && plOK && e.fireT <= 0 && dist < gun.range) {
+      _t.subVectors(PP, e.position).normalize();
+      if (_t.dot(e.fwd) > gun.cosCone) {
+        e.burstLeft = gun.burst; e.burstT = 0; e.fireT = gun.cooldown / fireMul * (0.8 + rnd() * 0.4);
+        if (ctx.audio && ctx.audio.play && dist < 600) ctx.audio.play('missile', { pitch: 0.55, volume: 0.8 });
+      }
+    }
+  }
+  function thinkDrake(e, dt, dist) {
+    thinkFighterMove(e, dt, dist);
+    breath(e, dt, dist, e.state === PURSUE && dist < e.def.gun.range, -7.6, 0.06);
+  }
+  // fighter-style attack runs without the guns (shared by drakes)
+  function thinkFighterMove(e, dt, dist) {
+    const def = e.def;
+    const cruise = def.cruise * spdMul, dash = def.dash * spdMul;
+    e.stateT -= dt;
+    if (!plOK && e.state !== PATROL) { e.state = PATROL; e.aggro = false; if (!e.hasAnchor) { e.anchor.copy(e.position); e.hasAnchor = true; } }
+    const inv = dist > 1e-3 ? 1 / dist : 0;
+    _toN.subVectors(PP, e.position).multiplyScalar(inv);
+    switch (e.state) {
+      case PATROL:
+        if (plOK && (e.aggro || dist < 520 || (e.hasAnchor && PP.distanceToSquared(e.anchor) < 270400))) { e.state = PURSUE; e.aggro = true; }
+        else { patrolSteer(e, dt, cruise * 0.7); break; }
+      // falls through
+      case PURSUE: {
+        if (e.leash > 0 && e.hasAnchor && PP.distanceToSquared(e.anchor) > e.leash * e.leash) { e.state = PATROL; e.aggro = false; patrolSteer(e, dt, cruise * 0.7); break; }
+        const tl = clamp(dist / (e.speed + 80), 0, 2);
+        _des.copy(PP).addScaledVector(PV, tl).sub(e.position);
+        const l = _des.length();
+        if (l > 1e-3) _des.multiplyScalar(1 / l);
+        e.spT = dist > 220 ? dash : clamp(PV.dot(_toN) + 16 + (dist - 50) * 0.25, cruise * 0.75, dash);
+        if (dist < 42 + e.radius) startBreak(e);
+        break;
+      }
+      case BREAK:
+        _des.copy(e.dir2); e.spT = dash;
+        if (e.stateT <= 0) { e.state = EXTEND; e.stateT = 1.8 + rnd() * 1.6; }
+        break;
+      case EXTEND:
+        _des.copy(e.dir2).addScaledVector(_toN, -0.8); e.spT = dash * 0.9;
+        if (e.stateT <= 0 || (dist > e.extendDist && e.stateT < 1.2)) e.state = PURSUE;
+        break;
+      case EVADE:
+        _des.copy(e.dir2).addScaledVector(e.fwd, 0.4); e.spT = dash;
+        if (e.stateT <= 0) e.state = PURSUE;
+        break;
+    }
+    steerAir(e, dt, null);
+  }
+  // Golden Drake: circles at stand-off range, sweeping breath, homing solar orbs, calls Ember Drakes to its side
+  function thinkGoldDrake(e, dt, dist) {
+    const def = e.def, cruise = def.cruise * spdMul, dash = def.dash * spdMul;
+    e.stateT -= dt;
+    if (e.stateT <= 0) { e.strafeSign = -e.strafeSign; e.stateT = 6 + rnd() * 5; }
+    _toN.subVectors(PP, e.position).multiplyScalar(1 / Math.max(dist, 1e-3));
+    const standoff = 230;
+    if (!plOK) { _des.copy(e.fwd); e.spT = cruise * 0.6; }
+    else if (dist > standoff + 160) { _des.copy(PP).addScaledVector(PV, clamp(dist / 150, 0, 2)).sub(e.position).normalize(); e.spT = dash; }
+    else if (dist < 90) { _des.copy(_toN).negate().addScaledVector(UP, 0.4); e.spT = dash; }
+    else {
+      _des.crossVectors(_toN, UP);
+      if (_des.lengthSq() < 1e-3) _des.set(1, 0, 0);
+      _des.normalize().multiplyScalar(e.strafeSign).addScaledVector(_toN, (dist - standoff) / standoff * 1.4);
+      e.spT = cruise * 1.1;
+    }
+    _face.copy(PP).sub(e.position).normalize();
+    steerAir(e, dt, dist < standoff + 200 ? _face : null);
+    breath(e, dt, dist, true, -7.6, 0.16);
+    // solar orbs
+    e.orbT -= dt;
+    if (e.orbT <= 0 && plOK && dist < 800) {
+      e.orbT = 5.5 / fireMul * (0.85 + rnd() * 0.3);
+      homingSpec.target = pl;
+      for (let k = -1; k <= 1; k++) {
+        localToWorld(e, k * 6, 4, -6, _mz);
+        _dir.subVectors(PP, _mz).normalize();
+        emitBolt(e, _mz, _dir, orbSpec, k === 0);
+      }
+    }
+    // call the brood
+    e.summonT -= dt;
+    if (e.summonT <= 0 && plOK) {
+      e.summonT = 24 + rnd() * 8;
+      let n = 0;
+      for (let i = 0; i < list.length; i++) if (list[i].type === 'drake' && list[i].parent === e) n++;
+      for (let i = n; i < 3; i++) {
+        _a.set((rnd() - 0.5) * 200, 40 + rnd() * 50, (rnd() - 0.5) * 200).add(e.position);
+        const ch = spawn('drake', _a, _launchOpts);
+        if (ch) { ch.parent = e; e.children++; }
+      }
+      if (n < 3 && ctx.events) ctx.events.emit('notice', { text: 'The Matriarch calls her brood', color: '#ffd24a' });
+    }
+  }
+  // Void Leviathan: wide circles around the target, sudden lunges to bite, homing acid. Aquatic on ocean worlds.
+  function thinkLeviathan(e, dt, dist) {
+    const def = e.def, cruise = def.cruise * spdMul, dash = def.dash * spdMul;
+    e.stateT -= dt;
+    if (!plOK || (!e.aggro && dist > 650)) { patrolSteer(e, dt, cruise * 0.7); steerAir(e, dt, null); return; }   // roams until you come close
+    e.aggro = true;
+    _toN.subVectors(PP, e.position).multiplyScalar(1 / Math.max(dist, 1e-3));
+    if (e.state === PURSUE) {                              // lunge
+      _des.copy(PP).addScaledVector(PV, clamp(dist / dash, 0, 1.2)).sub(e.position).normalize();
+      e.spT = dash;
+      if (e.stateT <= 0 || dist < e.radius + 6) { e.state = EXTEND; e.stateT = 4 + rnd() * 3; e.strafeSign = rnd() < 0.5 ? -1 : 1; }
+    } else {                                               // circle at ~260 with a slow weave
+      e.weave += dt * 1.4;
+      _des.crossVectors(_toN, UP);
+      if (_des.lengthSq() < 1e-3) _des.set(1, 0, 0);
+      _des.normalize().multiplyScalar(e.strafeSign).addScaledVector(_toN, (dist - 260) / 160);
+      _des.y += Math.sin(e.weave) * 0.5;
+      e.spT = cruise;
+      if (e.stateT <= 0 && dist < 520) { e.state = PURSUE; e.stateT = 2.4; }
+      // acid
+      e.fireT -= dt;
+      if (e.fireT <= 0 && dist < def.gun.range) {
+        e.fireT = def.gun.cooldown / fireMul * (0.8 + rnd() * 0.4);
+        acidSpec.target = pl;
+        const n = 1 + (dCur > 1.5 ? 1 : 0) + (e.boss ? 2 : 0);
+        for (let k = 0; k < n; k++) {
+          localToWorld(e, (k - (n - 1) / 2) * 2, 0, -8 * e.scale, _mz);
+          _dir.subVectors(PP, _mz).normalize();
+          jitter(_dir, 0.08);
+          emitBolt(e, _mz, _dir, acidSpec, k === 0);
+        }
+      }
+    }
+    steerAir(e, dt, null);
+  }
+  // body: each segment hangs a fixed gap behind the one before it (a chain), oriented along the chain
+  function updateSegments(e) {
+    const sg = e.segs;
+    if (!sg) return;
+    let prev = e.position;
+    const gap = LEV_GAP * e.scale;
+    for (let i = 0; i < sg.length; i++) {
+      const s = sg[i];
+      _t.subVectors(s.pos, prev);
+      let l = _t.length();
+      if (l < 1e-4) { _t.copy(e.fwd).negate(); l = 1; }
+      const g = gap * (0.75 + 0.25 * s.k);
+      s.pos.copy(prev).addScaledVector(_t, g / l);
+      _dir.copy(_t).multiplyScalar(-1 / l);
+      lookQuat(s.q, _dir, UP);
+      prev = s.pos;
+    }
+  }
+  // Hive Swarmer: weaving dive, bite, dart away (survives the bite, unlike a drone)
+  function thinkSwarmer(e, dt, dist) {
+    const def = e.def, cruise = def.cruise * spdMul, dash = def.dash * spdMul;
+    e.stateT -= dt;
+    if (e.state === PATROL) {
+      if (plOK && (e.aggro || dist < 380)) { e.state = PURSUE; e.aggro = true; }
+      else { patrolSteer(e, dt, cruise * 0.6); steerAir(e, dt, null); return; }
+    }
+    if (e.state === BREAK) {
+      _des.copy(e.dir2); e.spT = dash;
+      if (e.stateT <= 0) e.state = PURSUE;
+    } else if (!plOK) { _des.copy(e.fwd); e.spT = cruise * 0.6; }
+    else {
+      const tl = clamp(dist / (e.speed + 40), 0, 1.2) * 0.7;
+      _des.copy(PP).addScaledVector(PV, tl).sub(e.position);
+      const l = _des.length();
+      if (l > 1e-3) _des.multiplyScalar(1 / l);
+      const w = clamp((dist - 25) / 160, 0, 1) * 0.6;
+      if (w > 0) {
+        e.weave += dt * 4.5;
+        _right.crossVectors(e.fwd, UP);
+        if (_right.lengthSq() < 1e-4) _right.set(1, 0, 0);
+        _right.normalize();
+        _des.addScaledVector(_right, Math.sin(e.weave) * w);
+        _des.y += Math.cos(e.weave * 0.8) * w * 0.7;
+      }
+      e.spT = dist < 140 ? dash : cruise;
+    }
+    steerAir(e, dt, null);
+  }
+  // Stalker: prowls, closes in, spits acid at range, pounces from close up
+  function thinkStalker(e, dt, dist) {
+    const def = e.def, gun = def.gun, p = e.position;
+    if (e.air) { _t.copy(e.velocity); _t.y = 0; if (_t.lengthSq() > 1) { e.fwd.copy(_t).normalize(); e.yaw = Math.atan2(-e.fwd.x, -e.fwd.z); lookQuat(e.quaternion, e.fwd, UP); } return; }
+    e.leapT -= dt;
+    const pdx = PP.x - p.x, pdz = PP.z - p.z, d2 = Math.sqrt(pdx * pdx + pdz * pdz);
+    if (plOK && surface && d2 < 140 && d2 > 20 && e.leapT <= 0 && plAlt < 40) {     // pounce: a ballistic arc onto where you will be
+      e.leapT = 3.5 + rnd() * 2;
+      const T = clamp(d2 / 45, 0.6, 1.4);
+      const tx = PP.x + PV.x * T - p.x, tz = PP.z + PV.z * T - p.z, ty = PP.y - p.y;
+      e.velocity.set(tx / T, 17 * T + ty / T, tz / T);          // gravity in integrate() is 34 u/s²
+      e.air = true; e.aggro = true;
+      if (ctx.audio && ctx.audio.play && dist < 500) ctx.audio.play('jump', { pitch: 0.6 });
+      return;
+    }
+    thinkTank(e, dt, dist);                       // terrain-aware movement + acid "turret" (aimHead / LOS)
+  }
+  // Choir Sentinel: hovers around its anchor, spins, prism bursts with line of sight, blinks away when hurt
+  function thinkSentinel(e, dt, dist) {
+    const def = e.def, gun = def.gun;
+    e.spin += dt * 0.8;
+    e.bob += dt * 1.3;
+    if (e.blinkT > 0) e.blinkT -= dt;
+    _des.set(e.anchor.x - e.position.x + Math.cos(e.bob * 0.5) * 18, e.anchor.y - e.position.y + Math.sin(e.bob) * 6, e.anchor.z - e.position.z + Math.sin(e.bob * 0.5) * 18);
+    if (plOK && dist > 260 && dist < 900) _des.addScaledVector(_toN.subVectors(PP, e.position).normalize(), 12);
+    e.spT = def.cruise * spdMul;
+    e.velocity.lerp(_des.clampLength(0, e.spT), 1 - Math.exp(-2 * dt));
+    _face.subVectors(PP, e.position);
+    if (_face.lengthSq() > 1) { e.fwd.copy(_face).normalize(); }
+    lookQuat(e.quaternion, e.fwd, UP);
+    if (!plOK) return;
+    e.losT -= dt;
+    if (e.losT <= 0) { e.losT = 0.3 + rnd() * 0.15; e.los = dist < gun.range + 60 && hasLOS(e.position); }
+    e.fireT -= dt;
+    if (e.burstLeft > 0) {
+      e.burstT -= dt;
+      if (e.burstT <= 0) {
+        e.burstT += gun.gap; e.burstLeft--;
+        _mz.copy(e.position).addScaledVector(e.fwd, 2.4 * e.scale);
+        if (!fireAt(e, _mz, specs.sentinel, gun.inacc, null, 0)) e.burstLeft = 0;
+      }
+    } else if (e.fireT <= 0 && e.los && dist < gun.range) {
+      e.burstLeft = gun.burst; e.burstT = 0; e.fireT = gun.cooldown / fireMul * (0.8 + rnd() * 0.4);
+    }
+  }
+  function blink(e) {
+    const fx = ctx.fx;
+    if (fx && fx.sparks) fx.sparks(e.position, null, FX_CREATURE.sentinel, 14);
+    randomUnit(_r); _r.y *= 0.4;
+    e.position.addScaledVector(_r.normalize(), 45 + rnd() * 40);
+    if (surface) { const g = groundAt(e.position.x, e.position.z); if (e.position.y < g + e.minAlt + 4) e.position.y = g + e.minAlt + 4; }
+    if (fx && fx.sparks) fx.sparks(e.position, null, FX_CREATURE.sentinel, 14);
+    e.blinkT = 3 + rnd() * 2;
+  }
+
   function think(e, dt, dist) {
     switch (e.type) {
       case 'drone': thinkDrone(e, dt, dist); break;
       case 'fighter': thinkFighter(e, dt, dist); break;
+      case 'drake': thinkDrake(e, dt, dist); break;
+      case 'goldDrake': thinkGoldDrake(e, dt, dist); break;
+      case 'leviathan': thinkLeviathan(e, dt, dist); break;
+      case 'swarmer': thinkSwarmer(e, dt, dist); break;
+      case 'stalker': thinkStalker(e, dt, dist); break;
+      case 'sentinel': thinkSentinel(e, dt, dist); break;
       case 'gunship': thinkGunship(e, dt, dist); break;
       case 'carrier': thinkCarrier(e, dt, dist); break;
       case 'tank': thinkTank(e, dt, dist); break;
@@ -1100,16 +1578,20 @@ export function createEnemies(ctx) {
 
   function integrate(e, dt) {
     const p = e.position, v = e.velocity;
-    p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+    const sk = e.slowT > 0 ? 1 - e.slowK : 1;                  // frozen by cryo shots (campaign gear)
+    if (e.air) v.y -= 34 * dt;                                 // stalker pounce arc
+    p.x += v.x * dt * sk; p.y += v.y * dt * sk; p.z += v.z * dt * sk;
     if (e.def.kind === 'ground') {
       if (surface) {
         const h = heightAt(p.x, p.z);
-        if (h > -Infinity) { e.bob += dt * 2.6; p.y = h + e.def.hover + Math.sin(e.bob) * 0.07; }
+        if (e.air) {
+          if (h > -Infinity && p.y <= h + e.def.hover && v.y <= 0) { p.y = h + e.def.hover; v.set(0, 0, 0); e.air = false; e.speed = 0; }
+        } else if (h > -Infinity) { e.bob += dt * 2.6; p.y = h + e.def.hover + Math.sin(e.bob) * 0.07; }
       }
     } else if (surface) {
       const g = groundAt(p.x, p.z), m = g + e.minAlt;
       if (p.y < m) { p.y = m; if (v.y < 0) v.y = 0; }
-      const top = (world.exitAltitude || 420) - 30;            // never follow the player out to orbit
+      const top = e.type === 'leviathan' ? g + 55 : (world.exitAltitude || 420) - 30;   // sea serpents stay near the waves
       if (p.y > top && top > m) { p.y = top; if (v.y > 0) v.y = 0; }
     }
     const b = world && world.bounds;
@@ -1129,32 +1611,47 @@ export function createEnemies(ctx) {
     const def = e.def;
     let cx = e.position.x, cy = e.position.y, cz = e.position.z, R = e.radius + plR;
     if (e.type === 'carrier') {                                   // capsule along the hull
-      localToWorld(e, 0, 0, -24, _a); localToWorld(e, 0, 0, 22, _b);
+      localToWorld(e, 0, 0, -24 * e.scale, _a); localToWorld(e, 0, 0, 22 * e.scale, _b);
       _t.subVectors(_b, _a);
       const tt = clamp(_c.subVectors(PP, _a).dot(_t) / _t.lengthSq(), 0, 1);
       cx = _a.x + _t.x * tt; cy = _a.y + _t.y * tt; cz = _a.z + _t.z * tt;
-      R = 9 + plR;
+      R = 9 * e.scale + plR;
     } else if (e.type === 'drone') R += 1.5;                     // proximity fuse
     const dx = PP.x - cx, dy = PP.y - cy, dz = PP.z - cz, d2 = dx * dx + dy * dy + dz * dz;
     if (d2 >= R * R) return;
+    // campaign gear: boosting into an enemy rams it (Ram Spike, Hyper Booster…) and takes the sting out of the hit
+    const ram = ctx.gear && pl.boosting && !e.static ? ctx.gear.ramDamage() : 0;
+    let rammed = false;
+    if (ram > 0 && e.bumpT <= 0) {
+      e.bumpT = 0.45; rammed = true;
+      damage(e, ram * (e.boss || e.type === 'carrier' ? 0.5 : 1), e.position, 'player');
+      if (ctx.fx) { if (ctx.fx.sparks) ctx.fx.sparks(e.position, null, FX_RAM, 18); if (ctx.fx.shake) ctx.fx.shake(0.25); }
+      if (!e.alive) return;
+    }
     if (e.type === 'drone') {
-      if (pl.damage) pl.damage(def.contact * dmgMul, e.position, e);
-      kill(e, false, 'contact');
+      if (!rammed && pl.damage) pl.damage(def.contact * dmgMul, e.position, e);
+      kill(e, rammed, 'contact');
       return;
+    }
+    if (def.bite && e.bumpT <= 0 && !rammed) {                 // monsters bite (or claw) on a cooldown
+      e.bumpT = e.type === 'swarmer' ? 0.9 : 1.2;
+      if (pl.damage) pl.damage(def.contact * dmgMul * (e.boss ? 1.4 : 1), e.position, e);
+      if (ctx.fx && ctx.fx.sparks) ctx.fx.sparks(PP, null, FX_CREATURE[e.type] || FX_SPARK, 10);
+      if ((e.type === 'swarmer' || e.type === 'drake') && e.alive) startBreak(e);
     }
     const d = Math.sqrt(d2);
     if (d > 1e-4) _n.set(dx / d, dy / d, dz / d); else _n.set(0, 1, 0);
     const overlap = R - d;
     const pv = pl.velocity || V_ZERO;
     const vr = (pv.x - e.velocity.x) * _n.x + (pv.y - e.velocity.y) * _n.y + (pv.z - e.velocity.z) * _n.z;   // < 0: closing
-    const solid = e.static || e.type === 'carrier';
+    const solid = e.static || e.type === 'carrier' || e.type === 'goldDrake' || e.type === 'leviathan';
     if (solid) PP.addScaledVector(_n, overlap);
     else { e.position.addScaledVector(_n, -overlap * 0.75); PP.addScaledVector(_n, overlap * 0.25); }
     if (vr < 0) {
       if (pl.velocity) pl.velocity.addScaledVector(_n, -vr * (solid ? 1.4 : 0.7));
       if (!solid) e.velocity.addScaledVector(_n, vr * 0.8);
     }
-    if (e.bumpT <= 0 && -vr > 18) {
+    if (!def.bite && !rammed && e.bumpT <= 0 && -vr > 18) {
       e.bumpT = 0.6;
       _c.set(cx, cy, cz).addScaledVector(_n, R - plR);
       if (ctx.fx && ctx.fx.sparks) ctx.fx.sparks(_c, _n, FX_SPARK, 12);
@@ -1169,18 +1666,24 @@ export function createEnemies(ctx) {
   function damage(e, amount, point, source) {
     if (!e || !e.alive || !(amount > 0)) return;
     e.hp -= amount;
-    e.flash = 1;
+    const dot = source === 'dot';                       // burning / auras: a softer flash, no evasive reaction
+    e.flash = dot ? Math.max(e.flash, 0.3) : 1;
     if (e.hp <= 0) { kill(e, true, source === 'contact' ? 'contact' : null); return; }
     writeFlash(e);
     e.aggro = true;
+    if (dot) return;
     if (e.type === 'fighter' && e.state !== EVADE && e.state !== BREAK && rnd() < 0.5) startEvade(e, point);
-    if (e.type === 'turret' || e.type === 'tank') e.losT = 0;
+    if (e.type === 'turret' || e.type === 'tank' || e.type === 'stalker') e.losT = 0;
+    if (e.type === 'sentinel' && e.blinkT <= 0 && e.hp < e.maxHp * 0.85 && rnd() < 0.35) blink(e);
   }
   function kill(e, scored, cause) {
     if (!e || !e.alive) return;
     e.alive = false; e.hp = 0; e.cause = cause || null;
     const idx = list.indexOf(e);
     if (idx >= 0) swapRemove(list, idx);
+    if (e.segs && ctx.fx && ctx.fx.explosion) {      // the whole serpent goes up, head to tail
+      for (let i = 1; i < e.segs.length; i += 3) ctx.fx.explosion(e.segs[i].pos, 2.2 * e.scale * e.segs[i].k, FX_CREATURE.leviathan);
+    }
     releaseVisuals(e);
     commit();
     if (e.parent) { e.parent.children--; e.parent = null; }
@@ -1188,12 +1691,12 @@ export function createEnemies(ctx) {
     const def = e.def, fx = ctx.fx, pos = e.position;
     const d = pos.distanceTo(PP);
     if (fx) {
-      const col = e.type === 'generator' ? FX_MAGENTA : undefined;
-      if (fx.explosion) fx.explosion(pos, def.fx, col);
-      if (fx.debris) fx.debris(pos, def.debris, FX_DEBRIS);
-      if (def.big && fx.shockwave) fx.shockwave(pos, def.fx, col);
+      const col = e.type === 'generator' ? FX_MAGENTA : FX_CREATURE[e.type];
+      if (fx.explosion) fx.explosion(pos, def.fx * e.scale, col);
+      if (fx.debris) fx.debris(pos, def.debris, def.creature ? col : FX_DEBRIS);
+      if (def.big && fx.shockwave) fx.shockwave(pos, def.fx * e.scale, col);
       if (e.type === 'carrier' && fx.explosion) {
-        for (let k = -2; k <= 2; k++) { if (k !== 0) fx.explosion(localToWorld(e, (k & 1 ? 5 : -5), 2, k * 11, _c), 3.2); }
+        for (let k = -2; k <= 2; k++) { if (k !== 0) fx.explosion(localToWorld(e, (k & 1 ? 5 : -5) * e.scale, 2, k * 11 * e.scale, _c), 3.2 * e.scale); }
       }
       if (fx.shake && d < 400) fx.shake(Math.min(1, def.fx * 0.18 * (1 - d / 400)));
     }
@@ -1242,7 +1745,7 @@ export function createEnemies(ctx) {
     PP = pl && pl.position ? pl.position : V_ORIGIN;
     PV = pl && pl.velocity ? pl.velocity : V_ZERO;
     plR = pl && pl.radius ? pl.radius : 2.6;
-    plOK = !!pl && pl.alive !== false && cx.phase !== 'transition';
+    plOK = !!pl && pl.alive !== false && cx.phase !== 'transition' && !pl.parked;   // docked / landed / on foot: left alone
     if (surface && plOK) { const g = groundAt(PP.x, PP.z); plAlt = g > -Infinity ? PP.y - g : 50; }
     const fx = cx.fx;
     for (let i = list.length - 1; i >= 0; i--) {
@@ -1267,6 +1770,7 @@ export function createEnemies(ctx) {
       if (!e.static) {
         integrate(e, dt);
         if (e.nearObs && world && world.collideSphere && e.def.kind === 'air') pushOut(e);
+        if (e.segs) updateSegments(e);
       }
       if (plOK && dist < e.radius + plR + 45) { contact(e); if (!e.alive) continue; }
       if (e.bumpT > 0) e.bumpT -= dt;

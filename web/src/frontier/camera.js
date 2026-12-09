@@ -16,6 +16,10 @@ export function createCameraRig(ctx, cockpit) {
     if (ctx.player && ctx.player.setVisible) ctx.player.setVisible(!on);
   }
 
+  function fovT0(dt, f) {
+    fov = first ? f : damp(fov, f, 4, dt);
+    if (Math.abs(cam.fov - fov) > 0.05) { cam.fov = fov; cam.updateProjectionMatrix(); }
+  }
   return {
     snap() { first = true; },
     setAspect(a) { aspect = a; },
@@ -24,8 +28,16 @@ export function createCameraRig(ctx, cockpit) {
       const p = ctx.player;
       if (!p) return;
       p.forward(fwd); p.up(up);
-      const wantCockpit = ctx.settings.cameraMode === 'cockpit' && mode !== 'menu' && mode !== 'over' && p.alive !== false;
+      const foot = ctx.astronaut && ctx.astronaut.active;
+      const wantCockpit = !foot && (ctx.settings.cameraMode === 'cockpit' || !!ctx.forceCockpit) && mode !== 'menu' && mode !== 'over' && p.alive !== false;
       setCockpit(wantCockpit);
+      if (foot) {                                   // campaign: the pilot walking about (first person)
+        if (ctx.player.setVisible) ctx.player.setVisible(true);
+        ctx.astronaut.placeCamera(cam);
+        fovT0(dt, 72);
+        first = false;
+        return;
+      }
 
       if (mode === 'menu') {
         // slow cinematic orbit around the parked ship

@@ -85,12 +85,13 @@ export function createPowers(ctx, opts) {
     const P = POWERUP_BY_ID[id], pl = ctx.player;
     if (!P || !pl || !pl.pw) return null;
     const pw = pl.pw;
+    const k = !arena && ctx.gear ? ctx.gear.pwdurK || 1 : 1;         // campaign reactors / relics stretch power-ups
     switch (id) {
-      case 'net': pw.net = P.dur; pw.nets = Math.min(6, (pw.nets || 0) + P.charges); break;
-      case 'infinity': pw.infinity = P.dur; pl.energy = 1; break;
+      case 'net': pw.net = P.dur * k; pw.nets = Math.min(6, (pw.nets || 0) + P.charges); break;
+      case 'infinity': pw.infinity = P.dur * k; pl.energy = 1; break;
       case 'emp': if (!arena) emp(pl.position, true); break;          // Arena: the server applies it and broadcasts the blast
-      case 'nano': pw.nano = P.dur; break;
-      default: pw[id] = Math.max(pw[id] || 0, P.dur);
+      case 'nano': pw.nano = P.dur * k; break;
+      default: pw[id] = Math.max(pw[id] || 0, P.dur * k);
     }
     play('upgrade');
     if (ctx.fx && ctx.fx.shockwave) ctx.fx.shockwave(pl.position, 0.7, _c.set(P.glow[0], P.glow[1], P.glow[2]));

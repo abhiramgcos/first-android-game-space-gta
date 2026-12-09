@@ -20,11 +20,21 @@ The app is smoother and full screen, and Frontier, Voyage and Classic work offli
 | Mode | What it is |
 |---|---|
 | **Arena** | Online deathmatch, up to 8 pilots per room. **PvP** rooms are players only. **VS BOTS** rooms are filled with AI pilots run by the server, who make way as friends join. Quick match, or create a room and share its 4-letter code. First to 10 kills or 5 minutes wins. |
-| **Frontier** | Free-flight space combat: enemy squadrons, enterable planets with their own environments, jump pads, battlefield objects, upgrades, power-ups and hyperspace jumps between sectors. |
+| **Frontier** | Space combat and exploration in two flavours. **Story campaign** (*The Golden Wyrm*): 6 star systems with 24 planets and 6 asteroid belts, warp travel from a galaxy map, abandoned ships to salvage, monsters (dragons, void leviathans, swarms, stalkers, crystal sentinels), 200 upgrades in 20 categories fitted in a hangar, and a Workshop that forges mythic gear such as the Hyper Booster from the Golden Dragon Bone of planet L4332. **Endless run**: the classic sector-by-sector fight with upgrade cards. |
 | **Voyage** | First-person run through the solar system: asteroid belts, planetary rings, comets, gravity wells. |
 | **Classic** | The original: one tap to switch orbits around a star, dodge rocks, grab gems. |
 
-**Controls (touch):** steer with your left thumb (or tilt), hold **FIRE**, lock on and tap **MISSILE**, **BOOST** and **BRAKE** on the right. Auto-fire and tilt steering are in the Frontier menu. With a keyboard: WASD or arrows steer, Space fires, E missile, Shift boost, X brake, Q jump, C camera, P pause.
+**Controls (touch):** steer with your left thumb (or tilt), hold **FIRE**, lock on and tap **MISSILE**, **BOOST** and **BRAKE** on the right. Auto-fire and tilt steering are in the Frontier menu. With a keyboard: WASD or arrows steer, Space fires, E missile, Shift boost, X brake, Q jump, C camera, P pause (campaign: G galaxy map, H hangar).
+
+### The story campaign
+
+The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI found in a dead beacon, the Red Corsair pirates, and the dragons of L4332, whose golden bones can punch a ship through the Veil. You fly with a throttle from the cockpit, dock at trading stations to sell cargo and upgrade the ship, board derelicts and walk their decks in your suit, and land on planets to explore them on foot. Progress, gear and credits are saved on the device. If your ship is destroyed you respawn in orbit and keep your gear.
+
+- [docs/STORY.md](docs/STORY.md): the story, cast and chapters
+- [docs/GALAXY.md](docs/GALAXY.md): all 24 planets and 6 asteroid belts
+- [docs/UPGRADES.md](docs/UPGRADES.md): all 200 upgrades, materials, monster drops and Workshop recipes
+
+Tap **DOCK**, **BOARD**, **LAND** and **EXIT SHIP** when they appear. On foot: left thumb walks, drag the right side to look, **USE** searches. Fit loot in the **HANGAR** (one item per category). Forge mythic gear in the **WORKSHOP**, and travel from the **MAP**.
 
 ### Power-ups
 
@@ -77,7 +87,7 @@ To play the web build locally: `node web/build.mjs`, then serve `assets/` (for e
 ## Project layout
 
 - `src/`, `res/`, `AndroidManifest.xml`: the Android shell (a WebView that serves the game over a secure in-app origin, plus an orientation bridge)
-- `web/src/`: game code (`main.js` Classic, `voyage/`, `frontier/` for Frontier and Arena, shared helpers)
+- `web/src/`: game code (`main.js` Classic, `voyage/`, `frontier/` for Frontier and Arena, shared helpers). Campaign data lives in `frontier/game/` (`galaxy.js`, `items.js`, `story.js`); `node web/tools/gen-docs.mjs` regenerates the GALAXY and UPGRADES docs from it
 - `web/pages/`: HTML templates, the launcher menu and the "get the app" prompt
 - `assets/`: generated web bundle that goes into the APK and the Worker
 - `server/`: Arena server for a Pi or Linux box, with install scripts and a .deb

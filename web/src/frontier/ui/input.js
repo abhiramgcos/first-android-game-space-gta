@@ -17,7 +17,7 @@
 
 const HOLD = { fire: 1, boost: 1, brake: 1 };
 const EDGE = { missile: 1, jump: 1, cam: 1, pause: 1 };
-const PLAY = { space: 1, surface: 1, transition: 1 };
+const PLAY = { space: 1, surface: 1, transition: 1, foot: 1 };
 const UPG = ['upgrade0', 'upgrade1', 'upgrade2'];
 const PREVENT = { Space: 1, ArrowUp: 1, ArrowDown: 1, ArrowLeft: 1, ArrowRight: 1, Tab: 1 };
 const DEF = { invertY: false, tilt: false, autoFire: false };
@@ -50,6 +50,7 @@ export function createInput(ctx, hud, canvas) {
   const pend = [];
   const stick = { ox: 0, oy: 0, x: 0, y: 0, radius: 60 };
   let stickPid = -1;
+  let lookPid = -1, lookLX = 0, lookLY = 0, lookDX = 0, lookDY = 0;   // on-foot look drag (pixels since the last read)
   const keys = Object.create(null);
   const kb = { fire: false, boost: false, brake: false };
   let kbX = 0, kbY = 0;
@@ -88,7 +89,7 @@ export function createInput(ctx, hud, canvas) {
   // "confirm" on keyboard / gamepad for the current screen
   function confirm() {
     const m = mode();
-    if (m === 'menu') pushTap('start');
+    if (m === 'menu') pushTap('campaign');
     else if (m === 'over') { if (ready(0.7)) pushTap('retry'); }
     else if (m === 'paused') pushTap('resume');
     else if (m === 'upgrade') { if (ready(0.55)) pickFocused(); }
@@ -123,9 +124,17 @@ export function createInput(ctx, hud, canvas) {
       stick.radius = Math.min(70, vh() * 0.16);
       stick.ox = stick.x = px; stick.oy = stick.y = py;
       capture(e);
+    } else if (lookPid < 0 && mode() === 'foot' && px >= vw() * 0.45) {   // on foot: drag the right side to look around
+      lookPid = e.pointerId; lookLX = px; lookLY = py;
+      capture(e);
     }
   }
   function onMove(e) {
+    if (e.pointerId === lookPid) {
+      const px = e.clientX - rl, py = e.clientY - rt;
+      lookDX += px - lookLX; lookDY += py - lookLY; lookLX = px; lookLY = py;
+      return;
+    }
     if (e.pointerId !== stickPid) return;
     const px = e.clientX - rl, py = e.clientY - rt;
     stick.x = px; stick.y = py;
@@ -136,6 +145,7 @@ export function createInput(ctx, hud, canvas) {
   function release(e, isUp) {
     const pid = e.pointerId;
     if (pid === stickPid) { stickPid = -1; return; }
+    if (pid === lookPid) { lookPid = -1; return; }
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i];
       if (s.pid !== pid) continue;
@@ -282,7 +292,7 @@ export function createInput(ctx, hud, canvas) {
   function clearHolds() {
     for (let i = 0; i < slots.length; i++) { const s = slots[i]; s.pid = -1; s.id = ''; s.kind = 0; }
     holdPtr.fire = holdPtr.boost = holdPtr.brake = 0;
-    stickPid = -1;
+    stickPid = -1; lookPid = -1; lookDX = lookDY = 0;
     for (const c in keys) keys[c] = false;
     kb.fire = kb.boost = kb.brake = false;
     padHold.fire = padHold.boost = padHold.brake = false;
@@ -304,8 +314,13 @@ export function createInput(ctx, hud, canvas) {
     pollPad();
     let sx = 0, sy = 0;
     const dt = ctx.time && ctx.time.dt > 0 ? Math.min(ctx.time.dt, 0.1) : 1 / 60;
-    const tx = (keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0);
-    const ty = (keys.ArrowUp || keys.KeyW ? 1 : 0) - (keys.ArrowDown || keys.KeyS ? 1 : 0);
+    const foot = mode() === 'foot';
+    // on foot WASD walks and the arrow keys look; in the cockpit both steer
+    const tx = (keys.KeyD || (!foot && keys.ArrowRight) ? 1 : 0) - (keys.KeyA || (!foot && keys.ArrowLeft) ? 1 : 0);
+    const ty = (keys.KeyW || (!foot && keys.ArrowUp) ? 1 : 0) - (keys.KeyS || (!foot && keys.ArrowDown) ? 1 : 0);
+    out.lookX = lookDX + (foot ? ((keys.ArrowRight ? 1 : 0) - (keys.ArrowLeft ? 1 : 0)) * 260 * dt : 0);
+    out.lookY = lookDY + (foot ? ((keys.ArrowDown ? 1 : 0) - (keys.ArrowUp ? 1 : 0)) * 200 * dt : 0);
+    lookDX = 0; lookDY = 0;
     kbX = ramp(kbX, tx, dt); kbY = ramp(kbY, ty, dt);
     if (stickPid >= 0) {
       const R = stick.radius > 0 ? stick.radius : 60;

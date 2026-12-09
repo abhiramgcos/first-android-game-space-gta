@@ -6,6 +6,69 @@
 
 export const ENV_IDS = ['desert', 'ice', 'lava', 'jungle', 'ocean', 'crystal'];
 
+// ---------- recoloured variants (campaign planets: game/galaxy.js) ----------
+// envVariant('desert', { hue: -14, sat: 1.15, light: 0.9 }, { gravity: 10, name: 'SCRAP WASTES' }) → a deep copy of the preset with
+// every colour hue-shifted (degrees) and its saturation / lightness scaled. The sunlight keeps its colour; id stays the base id
+// (terrain style, props, ambience and power-up themes still follow the base type).
+function hexToHsl(hex) {
+  const r = ((hex >> 16) & 255) / 255, g = ((hex >> 8) & 255) / 255, b = (hex & 255) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2;
+  let h = 0, s = 0;
+  if (mx !== mn) {
+    const d = mx - mn;
+    s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+    h = mx === r ? (g - b) / d + (g < b ? 6 : 0) : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    h /= 6;
+  }
+  return [h, s, l];
+}
+function hslToRgb(h, s, l) {
+  if (s === 0) return [l, l, l];
+  const q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+  const f = t => { t = ((t % 1) + 1) % 1; return t < 1 / 6 ? p + (q - p) * 6 * t : t < 0.5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p; };
+  return [f(h + 1 / 3), f(h), f(h - 1 / 3)];
+}
+function shiftRgb(r, g, b, v) {          // floats 0..1+ (HDR-ish values keep their brightness ratio)
+  const m = Math.max(r, g, b, 1e-6), k = m > 1 ? m : 1;
+  const hex = (Math.round(Math.min(1, r / k) * 255) << 16) | (Math.round(Math.min(1, g / k) * 255) << 8) | Math.round(Math.min(1, b / k) * 255);
+  const [h, s, l] = hexToHsl(hex);
+  const o = hslToRgb(h + (v.hue || 0) / 360, Math.min(1, s * (v.sat ?? 1)), Math.min(1, l * (v.light ?? 1)));
+  return [o[0] * k, o[1] * k, o[2] * k];
+}
+function shiftHex(hex, v) {
+  const [h, s, l] = hexToHsl(hex);
+  const o = hslToRgb(h + (v.hue || 0) / 360, Math.min(1, s * (v.sat ?? 1)), Math.min(1, l * (v.light ?? 1)));
+  return (Math.round(o[0] * 255) << 16) | (Math.round(o[1] * 255) << 8) | Math.round(o[2] * 255);
+}
+const COLOR_KEYS = { skyTop: 1, skyHorizon: 1, fogColor: 1, ambientSky: 1, ambientGround: 1, wall: 1, slope: 1, slope2: 1, crater: 1,
+  lake: 1, shore: 1, glow: 1, glow2: 1, color: 1, under: 1, desert: 1, rock: 1, sandbags: 1, concrete: 1, foliage: 1, accent: 1 };
+const STOP_KEYS = { height: 1, stops: 1, ocean: 1, land: 1, moon: 1 };
+const SKIP_KEYS = { props: 1, terrain: 1, hazard: 1 };     // numbers in here are weights / sizes, not colours
+function recolor(o, v) {
+  if (Array.isArray(o)) return o.map(e => recolor(e, v));
+  if (!o || typeof o !== 'object') return o;
+  const out = {};
+  for (const k in o) {
+    const val = o[k];
+    if (SKIP_KEYS[k]) out[k] = val && typeof val === 'object' ? JSON.parse(JSON.stringify(val)) : val;
+    else if (COLOR_KEYS[k] && typeof val === 'number') out[k] = shiftHex(val, v);
+    else if (STOP_KEYS[k] && Array.isArray(val)) out[k] = val.map(([t, hex]) => [t, typeof hex === 'number' ? shiftHex(hex, v) : hex]);
+    else if ((k === 'c' || k === 'emissive') && Array.isArray(val) && val.length === 3) out[k] = shiftRgb(val[0], val[1], val[2], v);
+    else out[k] = recolor(val, v);
+  }
+  return out;
+}
+export function envVariant(baseId, variant, extra) {
+  const base = ENVIRONMENTS[baseId] || ENVIRONMENTS.desert;
+  const v = variant || {};
+  const same = !(v.hue || 0) && (v.sat ?? 1) === 1 && (v.light ?? 1) === 1;
+  const env = same ? JSON.parse(JSON.stringify(base)) : recolor(base, v);
+  env.sunColor = base.sunColor;                     // the sun keeps its own colour
+  env.id = base.id;
+  if (extra) for (const k in extra) if (extra[k] != null) env[k] = extra[k];
+  return env;
+}
+
 export const ENVIRONMENTS = {
   desert: {
     id: 'desert', name: 'DUNE WASTES',

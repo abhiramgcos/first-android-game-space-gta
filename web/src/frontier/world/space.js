@@ -60,11 +60,18 @@ const stopsOf = list => list ? list.map(([t, hex]) => [t, C255(hex)]) : undefine
 const _n = new THREE.Vector3(), _n2 = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _m4 = new THREE.Matrix4(), _c = new THREE.Color(), _Z = new THREE.Vector3(0, 0, 1);
 
+// Campaign extras in `plan` (game/campaign.js; absent in Endless and the Arena, which then get the exact same layout as before):
+//   env        a recoloured environment (world/environments.js envVariant) instead of the preset
+//   key        unique texture-cache key for this planet's look
+//   belt       true: an asteroid-belt sector — a long band of rock fields, no planet to land on, a distant gas giant instead
+//   tint       belt rock tint (hue 0..1)
+//   backdrops  [{ id, name, look, r }] the other planets of the star system, drawn far away in the sky
 export function createSpaceWorld(ctx, plan) {
   plan = plan || {};
   const t0 = nowMs();
   const envId = ENVIRONMENTS[plan.envId] ? plan.envId : 'desert';
-  const env = ENVIRONMENTS[envId];
+  const env = plan.env || ENVIRONMENTS[envId];
+  const belt = !!plan.belt;
   const seed = (((plan.seed | 0) >>> 0) ^ hashString('space:' + (plan.index || 0))) >>> 0;
   const R = mulberry32(seed);
   const isPhone = !!(ctx && ctx.isPhone);
@@ -77,11 +84,13 @@ export function createSpaceWorld(ctx, plan) {
   // ============ layout (canonical frame rotated by a random yaw) ============
   const yaw = R() * TAU;
   const rot = v => v.applyAxisAngle(THREE.Object3D.DEFAULT_UP, yaw);
-  const planetPos = rot(new THREE.Vector3(0, -160, -1790).setLength(PLANET_D));
+  // belts: the "planet" is a huge gas giant far outside the sector (scenery only)
+  const PR = belt ? 2600 : PLANET_R;
+  const planetPos = belt ? rot(new THREE.Vector3(-0.35, -0.28, -1).setLength(9000)) : rot(new THREE.Vector3(0, -160, -1790).setLength(PLANET_D));
   const spawnPos = rot(new THREE.Vector3(170, 90, 640));
   const sunDir = rot(new THREE.Vector3(0.88 + (R() - 0.5) * 0.3, 0.36 + (R() - 0.5) * 0.3, 0.22 + (R() - 0.5) * 0.3).normalize());
   const moonR = 80 + R() * 40;
-  const moonPos = rot(new THREE.Vector3(0.85, 0.48 + (R() - 0.5) * 0.3, 0.25).normalize().multiplyScalar(PLANET_R + 560)).add(planetPos);
+  const moonPos = rot(new THREE.Vector3(0.85, 0.48 + (R() - 0.5) * 0.3, 0.25).normalize().multiplyScalar(PR + 560)).add(planetPos);
   const spawnFwd = new THREE.Vector3().subVectors(planetPos, spawnPos).normalize();
 
   // ============ lights ============
@@ -162,10 +171,19 @@ export function createSpaceWorld(ctx, plan) {
   const uSunDir = uniform(sunDir.clone());
   const bodies = createBodies({ scene: group, uSunDir, isPhone });
   const variant = (seed >>> 5) & 1;
-  const key = 'frontier-' + envId + '-' + variant;
-  const def = {
+  const key = plan.key || ('frontier-' + envId + '-' + variant);
+  const ringC = (h, s, l) => { const k = new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l); return [k.r * 255, k.g * 255, k.b * 255]; };
+  const tiltR = R();
+  const def = belt ? {
+    key: key + ':giant', name: 'GIANT', type: 'gas', paint: 'gas', r: PR, seed: 40 + (seed % 50),
+    stops: [[0, ringC(plan.tint || 0, 0.4, 0.28)], [0.3, ringC((plan.tint || 0) + 0.05, 0.42, 0.52)], [0.55, ringC((plan.tint || 0) + 0.09, 0.3, 0.8)],
+      [0.8, ringC((plan.tint || 0) - 0.03, 0.45, 0.42)], [1, ringC(plan.tint || 0, 0.3, 0.84)]],
+    turb: 0.14, freq: 11, detail: 0.45, tilt: 0.25 + tiltR * 0.3, spin: 0.006,
+    atmo: { c: ringC(plan.tint || 0, 0.6, 0.7).map(v => v / 255), p: 3, s: 0.9, k: 1.025 },
+    ring: 'saturn', gap: 60, ringColors: [ringC((plan.tint || 0) + 0.05, 0.25, 0.55), ringC((plan.tint || 0) + 0.08, 0.2, 0.85)]
+  } : {
     key: key + ':planet', name: plan.planetName || 'PLANET', type: 'rocky', paint: look.paint, r: PLANET_R,
-    seed: 7 + variant * 31 + (hashString(envId) % 40), tilt: 0.2 + R() * 0.35, spin: 0.004,
+    seed: 7 + variant * 31 + (hashString(envId) % 40), tilt: 0.2 + tiltR * 0.35, spin: 0.004,
     stops: stopsOf(look.stops), ocean: stopsOf(look.ocean), land: stopsOf(look.land),
     desert: look.desert !== undefined ? C255(look.desert) : undefined, sea: look.sea,
     clouds: !!look.clouds, atmo: look.atmo, moons: [{ r: moonR, stops: stopsOf(look.moon) }]
@@ -179,8 +197,8 @@ export function createSpaceWorld(ctx, plan) {
     if (!o.isMesh) return;
     if (o.material && o.material.map) bodyMaps.push(o.material.map);
     const r = o.geometry && o.geometry.parameters ? o.geometry.parameters.radius : 0;
-    if (Math.abs(r - PLANET_R) < 1e-3 && o.material && o.material.map) planetMesh = o;
-    else if (Math.abs(r - moonR) < 1e-3) moonMesh = o;
+    if (!belt && Math.abs(r - PLANET_R) < 1e-3 && o.material && o.material.map) planetMesh = o;
+    else if (!belt && Math.abs(r - moonR) < 1e-3) moonMesh = o;
   });
   if (moonMesh) moonMesh.position.subVectors(moonPos, planetPos);
   if (planetMesh) {                       // close-up detail + (lava / crystal) self-illumination
@@ -200,7 +218,9 @@ export function createSpaceWorld(ctx, plan) {
     const pDir = planetPos.clone().normalize(), dirs = [];
     const others = Object.keys(ENVIRONMENTS).filter(id => id !== envId);
     for (let i = others.length - 1; i > 0; i--) { const j = Math.floor(RB() * (i + 1)); const t = others[i]; others[i] = others[j]; others[j] = t; }
-    const n = isPhone ? 3 : 4;
+    // campaign: the other planets of this star system (no extra gas giant; belts already have one up close)
+    const custom = Array.isArray(plan.backdrops) && plan.backdrops.length ? plan.backdrops : null;
+    const n = custom ? Math.min(custom.length, isPhone ? 3 : 4) : isPhone ? 3 : 4;
     for (let i = 0; i < n; i++) {
       let dir = null;
       for (let t = 0; t < 60 && !dir; t++) {
@@ -213,7 +233,14 @@ export function createSpaceWorld(ctx, plan) {
       if (!dir) continue;
       dirs.push(dir);
       let bdef, dist;
-      if (i === 0) {                                     // gas giant with rings
+      if (custom) {                                      // a sibling planet of the system, with its own recoloured look
+        const c = custom[i], lk = c.look;
+        bdef = { key: 'frontier-bg-' + c.id, name: c.name, type: 'rocky', paint: lk.paint, r: c.r || 500,
+          seed: 11 + (hashString(c.id) % 50), tilt: RB() * 0.5, spin: 0.012,
+          stops: stopsOf(lk.stops), ocean: stopsOf(lk.ocean), land: stopsOf(lk.land),
+          desert: lk.desert !== undefined ? C255(lk.desert) : undefined, sea: lk.sea, clouds: !!lk.clouds && !isPhone, atmo: lk.atmo };
+        dist = 4800 + RB() * 2800;
+      } else if (i === 0) {                              // gas giant with rings
         const hue = RB(), c = (h, s, l) => { const k = new THREE.Color().setHSL(((h % 1) + 1) % 1, s, l); return [k.r * 255, k.g * 255, k.b * 255]; };
         bdef = { key: 'frontier-bg-gas-' + (seed % 7), name: 'GIANT', type: 'gas', paint: 'gas', r: 900 + RB() * 300, seed: RB() * 100,
           stops: [[0, c(hue, 0.45, 0.3)], [0.3, c(hue + 0.04, 0.45, 0.55)], [0.55, c(hue + 0.08, 0.35, 0.82)], [0.8, c(hue - 0.03, 0.5, 0.45)], [1, c(hue, 0.3, 0.85)]],
@@ -238,13 +265,24 @@ export function createSpaceWorld(ctx, plan) {
   const planet = { position: planetPos, radius: PLANET_R, name: plan.planetName || def.name, envId };
   const planetCol = sphereCollider(planetPos.x, planetPos.y, planetPos.z, PLANET_R, null);
   const moonCol = sphereCollider(moonPos.x, moonPos.y, moonPos.z, moonR * 0.98, null);
-  const bigCols = [planetCol, moonCol];
+  const bigCols = belt ? [] : [planetCol, moonCol];
   const tSky = nowMs();
 
   // ============ colliders + asteroid fields ============
   const cols = createColliderSet(64);
   const fields = [];
-  {
+  if (belt) {
+    // a long, gently curving band of overlapping fields across the sector, in front of the spawn
+    const nF = 8, wob = R() * TAU;
+    for (let f = 0; f < nF; f++) {
+      const u = f / (nF - 1) * 2 - 1;
+      const c = rot(new THREE.Vector3(u * 1700, Math.sin(u * 2.2 + wob) * 90, -380 - u * u * 320 + (R() - 0.5) * 120));
+      const rad = 250 + R() * 80;
+      if (c.distanceTo(spawnPos) < rad + 220) continue;
+      const q = new THREE.Quaternion().setFromEuler(new THREE.Euler((R() - 0.5) * 0.25, R() * TAU, (R() - 0.5) * 0.25));
+      fields.push({ center: c, radius: rad, flat: 0.22 + R() * 0.08, q });
+    }
+  } else {
     const base = [[-900, 120, -300, 330], [950, -80, 200, 300], [-300, 260, 1300, 260], [600, 300, 1150, 240]];
     const nF = R() < 0.6 ? 3 : 2;
     const order = [0, 1, R() < 0.5 ? 2 : 3];
@@ -268,7 +306,7 @@ export function createSpaceWorld(ctx, plan) {
   }
   const SMALL_VARIANTS = 4, BIG_VARIANTS = 2;
   const rockRecs = [];
-  const tints = {
+  const tints = belt ? [plan.tint || 0.07, 0.3] : {
     desert: [0.06, 0.32], ice: [0.58, 0.12], lava: [0.02, 0.28], jungle: [0.09, 0.2], ocean: [0.08, 0.15], crystal: [0.74, 0.22]
   }[envId] || [0.07, 0.2];
   function addRock(x, y, z, r, big) {
@@ -286,7 +324,7 @@ export function createSpaceWorld(ctx, plan) {
     return true;
   }
   {
-    const perField = isPhone ? 72 : 96;
+    const perField = belt ? (isPhone ? 50 : 70) : isPhone ? 72 : 96;
     for (const f of fields) {
       const nHuge = 2 + (R() < 0.5 ? 1 : 0);
       for (let i = 0, t = 0; i < nHuge && t < 40; t++) {
@@ -328,10 +366,10 @@ export function createSpaceWorld(ctx, plan) {
 
   // ============ landmark: station or cruiser wreck + debris field ============
   const propMat = makePropMaterial({ roughness: 0.55, metalness: 0.42 }); mats.push(propMat);
-  let landmarkPos = null, ring = null, landmarkKind = 'station';
+  let landmarkPos = null, ring = null, landmarkKind = 'station', stationInfo = null;
   const staticRef = { kind: 'structure', destructible: false, alive: true };
   {
-    const isStation = ((plan.index || 0) + (seed & 1)) % 2 === 0;
+    const isStation = plan.station != null ? !!plan.station : ((plan.index || 0) + (seed & 1)) % 2 === 0;   // campaign: trading posts
     landmarkKind = isStation ? 'station' : 'wreck';
     let pos = null;
     for (let t = 0; t < 30 && !pos; t++) {
@@ -343,6 +381,11 @@ export function createSpaceWorld(ctx, plan) {
     }
     landmarkPos = pos || rot(new THREE.Vector3(650, 220, -900));
     const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler((R() - 0.5) * 0.7, R() * TAU, (R() - 0.5) * 0.7));
+    if (isStation) {          // docking ports: just outside the glowing ends of the two docking arms (local x ±59.8, y −40)
+      const port = sx => new THREE.Vector3(sx * 74, -40, 0).applyQuaternion(lq).add(landmarkPos);
+      const face = sx => new THREE.Vector3(-sx, 0, 0).applyQuaternion(lq);
+      stationInfo = { position: landmarkPos, quaternion: lq, ports: [port(1), port(-1)], faces: [face(1), face(-1)] };
+    }
     const tmpl = isStation ? buildStation(mulberry32(seed ^ 0x57a7)) : buildWreck(mulberry32(seed ^ 0x3ec4));
     const mesh = new THREE.Mesh(tmpl.hull, propMat);
     mesh.position.copy(landmarkPos); mesh.quaternion.copy(lq); mesh.name = landmarkKind;
@@ -382,7 +425,8 @@ export function createSpaceWorld(ctx, plan) {
     const n = 96, ga = Math.PI * (3 - Math.sqrt(5));
     for (let i = 0; i < n; i++) {
       const y = 1 - (i + 0.5) / n * 2, r = Math.sqrt(1 - y * y), a = i * ga;
-      const p = _v.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(PLANET_R + 560).add(planetPos);
+      const p = belt ? _v.set(Math.cos(a) * r, y * 0.4, Math.sin(a) * r).multiplyScalar(1100)
+        : _v.set(Math.cos(a) * r, y, Math.sin(a) * r).multiplyScalar(PLANET_R + 560).add(planetPos);
       const len = p.length();
       if (len > BOUNDS_R - 400) continue;
       let ok = p.distanceTo(landmarkPos) > 420 && p.distanceTo(moonPos) > moonR + 320 && p.distanceTo(spawnPos) > 280;
@@ -391,7 +435,7 @@ export function createSpaceWorld(ctx, plan) {
       const s = -len + R() * 150;
       if (s > bestS) { bestS = s; best = p.clone(); }
     }
-    gatePos = best || planetPos.clone().addScaledVector(_v.subVectors(spawnPos, planetPos).normalize(), PLANET_R + 560);
+    gatePos = best || (belt ? rot(new THREE.Vector3(0, 150, 1100)) : planetPos.clone().addScaledVector(_v.subVectors(spawnPos, planetPos).normalize(), PLANET_R + 560));
   }
   gateGroup.position.copy(gatePos);
   const gateFrame = new THREE.Mesh(gate.frame, propMat), gateInner = new THREE.Mesh(gate.inner, propMat);
@@ -444,7 +488,8 @@ export function createSpaceWorld(ctx, plan) {
   }
 
   const world = {
-    kind: 'space', group, sunDir, envId, name: plan.name || 'SECTOR', planet, landmark: landmarkKind,
+    kind: 'space', group, sunDir, envId, name: plan.name || 'SECTOR', planet: belt ? null : planet, landmark: landmarkKind, belt,
+    station: stationInfo,          // { position, quaternion, ports: [Vector3 ×2], faces: [dir ×2] } when the landmark is a station
     bounds: { center: new THREE.Vector3(0, 0, 0), radius: BOUNDS_R },
     spawn: { position: spawnPos, forward: spawnFwd },
     hazardLevel: null, jumpGatePosition: null,
@@ -467,7 +512,8 @@ export function createSpaceWorld(ctx, plan) {
       if (pp && p.alive !== false) {
         // atmosphere entry (once; re-armed after leaving radius * 1.12)
         const d = pp.distanceTo(planetPos);
-        if (enterArmed && d < PLANET_R * 1.06) { enterArmed = false; emitEv('enterAtmosphere', evEnter); }
+        if (belt) { /* no planet to land on */ }
+        else if (enterArmed && d < PLANET_R * 1.06) { enterArmed = false; emitEv('enterAtmosphere', evEnter); }
         else if (!enterArmed && d > PLANET_R * 1.12) enterArmed = true;
         // jump gate: crossing the ring plane inside the ring
         if (gateActive && !gateFired) {
@@ -485,6 +531,7 @@ export function createSpaceWorld(ctx, plan) {
     },
 
     gravityAt(p, out) {
+      if (belt) return out.set(0, 0, 0);
       _v.subVectors(planetPos, p);
       const d = _v.length(), lim = PLANET_R * 2.5;
       if (d >= lim || d < 1) return out.set(0, 0, 0);

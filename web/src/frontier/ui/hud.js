@@ -19,19 +19,21 @@ const CYAN = '#5fe3ff', GOLD = '#ffd25a', RED = '#ff4a5a', ORANGE = '#ff9a3c', M
   GREEN = '#6dff9a', BLUE = '#58b6ff', ICE = '#a8dcff';
 const FONT = 'system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 const TAU = Math.PI * 2;
-const PLAY = { space: 1, surface: 1, transition: 1 };
-const BLIP = { planet: 0, pickup: 1, gate: 2, enemy: 3, objective: 4 };
-const BLIP_COL = ['rgba(95,227,255,0.55)', GOLD, CYAN, RED, MAGENTA];
+const PLAY = { space: 1, surface: 1, transition: 1, foot: 1 };
+const BLIP = { planet: 0, pickup: 1, gate: 2, enemy: 3, objective: 4, story: 4, derelict: 5 };
+const BLIP_COL = ['rgba(95,227,255,0.55)', GOLD, CYAN, RED, MAGENTA, '#7dffb0'];
 const TCOL = [RED, MAGENTA, GOLD];                       // target classes: enemy, objective, locked
 const UPG_IDS = ['upgrade0', 'upgrade1', 'upgrade2'];
 const TOGGLE_IDS = ['toggleTilt', 'toggleInvert', 'toggleAutoFire'];
 const TOGGLE_LABELS = ['TILT STEERING', 'INVERT Y', 'AUTO-FIRE'];
 const TOGGLE_DESC = ['Steer by tilting the phone', 'Stick up points the nose down', 'Fires when an enemy is in your sights'];
 const PRESS_IDS = ['fire', 'missile', 'boost', 'brake', 'jump', 'cam', 'pause', 'mute', 'start', 'toggleTilt',
-  'toggleInvert', 'toggleAutoFire', 'home', 'resume', 'retry', 'upgrade0', 'upgrade1', 'upgrade2'];
-const FACES = ['fire', 'fireA', 'boost', 'missile', 'missileE', 'brake', 'jump', 'cam', 'mute', 'muted', 'pause'];
+  'toggleInvert', 'toggleAutoFire', 'home', 'resume', 'retry', 'upgrade0', 'upgrade1', 'upgrade2',
+  'campaign', 'newCampaign', 'map', 'hangar', 'respawn', 'use'];
+const FACES = ['fire', 'fireA', 'boost', 'missile', 'missileE', 'brake', 'jump', 'cam', 'mute', 'muted', 'pause', 'map', 'hangar'];
 const FACEKEY = {};
 for (let i = 0; i < FACES.length; i++) FACEKEY[FACES[i]] = ['f:' + FACES[i] + ':0', 'f:' + FACES[i] + ':1'];
+for (const f of ['thrust', 'slow', 'use', 'land', 'exit']) FACEKEY[f] = ['f:' + f + ':0', 'f:' + f + ':1'];   // campaign action faces (lazy)
 const PERF_KEYS = ['perf0', 'perf1', 'perf2', 'perf3', 'perf4', 'perf5', 'perf6'];
 const CARD_KEYS = ['mc0', 'mc1', 'mc2', 'mc3', 'mc4', 'mc5', 'mc6', 'mc7'];
 const RX_HYPER = /HYPER|JUMP|WARP/i, RX_ATMOS = /ATMOS|DESCEN|RE-?ENTRY|LANDING|ENTERING/i;
@@ -107,12 +109,19 @@ export function createHUD(canvas) {
   const hasLS = 'letterSpacing' in x;
   const isPhone = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
 
-  let W = 1, H = 1, DPR = 1, k = 1, frame = 0, gen = 0;
+  let W = 1, H = 1, DPR = 1, k = 1, frame = 0, gen = 0, campaignMode = false;
   const L = { boost: { x: 0, y: 0 }, missile: { x: 0, y: 0 }, sit: { x: 0, y: 0 }, sit2: { x: 0, y: 0 } };
   const sprites = new Map();
   const pressed = {};
   for (let i = 0; i < PRESS_IDS.length; i++) pressed[PRESS_IDS[i]] = 0;
-  const api = { resize, draw, hit, mode: '', W: 1, H: 1, pressed, focus: -1, screenAge: 0, drawMs: 0 };
+  const api = { resize, draw, hit, setCampaign, mode: '', W: 1, H: 1, pressed, focus: -1, screenAge: 0, drawMs: 0 };
+  // campaign mode changes the top row (MAP / HANGAR) and therefore the panel sizes: rebuild the layout + cached sprites
+  function setCampaign(on) {
+    on = !!on;
+    if (on === campaignMode) return;
+    campaignMode = on;
+    if (gen > 0) { gen++; sprites.clear(); warnCache.clear(); banT = null; for (let i = 0; i < 3; i++) cardC[i].gen = -1; layout(); prewarm(); }
+  }
 
   // ---------------------------------------------------------------- text styles (pre-rendered sprites)
   function sty(size, weight, color, spacing, outline, upper, max) {
@@ -265,7 +274,9 @@ export function createHUD(canvas) {
     const u = k;
     L.perfX = 6 * u; L.perfY = 6 * u; L.perfW = 160 * u;
     L.tb = 38 * u; L.tbY = 10 * u; L.pauseX = W - 10 * u - L.tb; L.muteX = L.pauseX - L.tb - 7 * u; L.camX = L.muteX - L.tb - 7 * u;
-    L.scW = 124 * u; L.scH = L.tb; L.scR = L.camX - 10 * u; L.scX = L.scR - L.scW; L.scY = L.tbY;
+    // campaign: MAP + HANGAR buttons join the top row (the score panel moves left to make room)
+    L.mapX = L.camX - L.tb - 7 * u; L.hangarX = L.mapX - L.tb - 7 * u;
+    L.scW = 124 * u; L.scH = L.tb; L.scR = (campaignMode ? L.hangarX : L.camX) - 10 * u; L.scX = L.scR - L.scW; L.scY = L.tbY;
     const left = L.perfX + L.perfW + 10 * u, right = L.scX - 10 * u;
     L.obW = Math.max(150 * u, Math.min(310 * u, right - left)); L.obH = 66 * u; L.obY = 4 * u;
     let oc = W / 2;
@@ -443,6 +454,19 @@ export function createHUD(canvas) {
       g.fillRect(-4, -9.5, 8, 3.5);
     } else if (kind === 'pause') {
       g.fillRect(-6.5, -8.5, 4.6, 17); g.fillRect(1.9, -8.5, 4.6, 17);
+    } else if (kind === 'use') {                     // hand / grab
+      g.lineWidth = 2.2;
+      g.moveTo(-6, 9); g.lineTo(-6, -3); g.moveTo(-2, 9); g.lineTo(-2, -8); g.moveTo(2, 9); g.lineTo(2, -7); g.moveTo(6, 9); g.lineTo(6, -4);
+      g.moveTo(-9, 2); g.lineTo(-6, 6); g.stroke();
+      g.beginPath(); g.moveTo(-7, 10); g.lineTo(7, 10); g.stroke();
+    } else if (kind === 'map') {                     // ringed planet + a star: galaxy map
+      g.lineWidth = 1.9; g.arc(-1, 1, 6, 0, TAU); g.stroke();
+      g.beginPath(); g.ellipse(-1, 1, 11, 3.6, -0.35, 0, TAU); g.stroke();
+      g.beginPath(); g.moveTo(8, -10); g.lineTo(9.2, -7.2); g.lineTo(12, -6); g.lineTo(9.2, -4.8); g.lineTo(8, -2); g.lineTo(6.8, -4.8); g.lineTo(4, -6); g.lineTo(6.8, -7.2); g.closePath(); g.fill();
+    } else if (kind === 'hangar') {                  // wrench over a hex nut: hangar / gear
+      g.lineWidth = 2;
+      g.beginPath(); for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3 + Math.PI / 6; g[i ? 'lineTo' : 'moveTo'](Math.cos(a) * 9, Math.sin(a) * 9); } g.closePath(); g.stroke();
+      g.beginPath(); g.arc(0, 0, 3.2, 0, TAU); g.fill();
     } else if (kind === 'mute' || kind === 'muted') {
       g.moveTo(-10, -4); g.lineTo(-5, -4); g.lineTo(1, -9); g.lineTo(1, 9); g.lineTo(-5, 4); g.lineTo(-10, 4); g.closePath(); g.fill();
       g.lineWidth = 2; g.beginPath();
@@ -464,7 +488,12 @@ export function createHUD(canvas) {
     missile: { col: ORANGE, ic: 'rocket', label: '', track: true },
     missileE: { col: ORANGE, ic: 'rocket', label: '', track: true, dim: true },
     brake: { col: ICE, ic: 'down2', label: 'BRAKE' },
-    jump: { col: GREEN, ic: 'jump', label: 'JUMP' }
+    jump: { col: GREEN, ic: 'jump', label: 'JUMP' },
+    thrust: { col: GOLD, ic: 'up2', label: 'THRUST', track: true },
+    slow: { col: ICE, ic: 'down2', label: 'SLOW' },
+    use: { col: CYAN, ic: 'use', label: 'USE' },
+    land: { col: GREEN, ic: 'down2', label: 'LAND' },
+    exit: { col: GREEN, ic: 'up2', label: 'EXIT' }
   };
   function paintAct(g, w, h, face, p) {
     const d = ACT[face], cx = w / 2, cy = h / 2, big = face === 'fire' || face === 'fireA';
@@ -761,7 +790,7 @@ export function createHUD(canvas) {
   // ---------------------------------------------------------------- per-frame pieces
   let fpsN = -1, fpsS = '', bkN = null, qN = null, bkS = '', hudMsS = '', hudMsT = 0;
   let scN = NaN, scS = '0', crN = NaN, crS = '0', bestN = NaN, bestS = '';
-  let secKey0 = NaN, secKey1 = null, secKey2 = null, secKey3 = null, secS = '';
+  let secKey0 = NaN, secKey1 = null, secKey2 = null, secKey3 = null, secKey4 = null, secS = '';
   let rangeN = NaN, rangeS = '', pauseKey = null, pauseS = '';
   let banT = null, banS = null, banSpr = null, trT = null, trKind = 0;
   let stickR = -1, ghostR = -1;
@@ -795,9 +824,10 @@ export function createHUD(canvas) {
   function drawTopBar(S, t) {
     blit(sp('obj', L.obW, L.obH, paintObj), L.obX, L.obY, 1);
     // sector line
-    if (S.sector !== secKey0 || S.sectorName !== secKey1 || S.envName !== secKey2 || S.mode !== secKey3) {
-      secKey0 = S.sector; secKey1 = S.sectorName; secKey2 = S.envName; secKey3 = S.mode;
-      secS = 'SECTOR ' + (S.sector || 1) + (S.sectorName ? '  ·  ' + S.sectorName : '') + (S.mode === 'surface' && S.envName ? '  ·  ' + S.envName : '');
+    if (S.sector !== secKey0 || S.sectorName !== secKey1 || S.envName !== secKey2 || S.mode !== secKey3 || S.sectorLine !== secKey4) {
+      secKey0 = S.sector; secKey1 = S.sectorName; secKey2 = S.envName; secKey3 = S.mode; secKey4 = S.sectorLine;
+      secS = S.sectorLine ? S.sectorLine
+        : 'SECTOR ' + (S.sector || 1) + (S.sectorName ? '  ·  ' + S.sectorName : '') + (S.mode === 'surface' && S.envName ? '  ·  ' + S.envName : '');
     }
     Tfit(ST.sector, secS, L.obCx, L.obY + 13 * k, 0.5, 1, L.obW - 20 * k);
     const ob = S.objective, ot = ob && ob.text ? ob.text : '';
@@ -851,7 +881,8 @@ export function createHUD(canvas) {
     const boosting = S.boosting !== undefined ? !!S.boosting : (pressed.boost > 0 && e > 0.02);
     const bx = L.boost.x, by = L.boost.y;
     if (boosting) glow(GOLD, bx, by, L.sr * 3.4, 0.6 + 0.4 * Math.sin(t * 14));
-    actBtn('boost', 'boost', bx, by, L.sr, boosting || pressed.boost > 0);
+    actBtn('boost', S.throttleMode ? 'thrust' : 'boost', bx, by, L.sr, boosting || pressed.boost > 0);
+    if (S.throttleMode) drawThrottle(S, bx, by);
     if (e > 0.005) {
       x.globalAlpha = 0.95; lw(3 * k); strk(e < 0.2 ? '#ff7a4a' : GOLD);
       x.beginPath(); x.arc(bx, by, L.sr + 4.5 * k, -Math.PI / 2, -Math.PI / 2 + TAU * e); x.stroke();
@@ -869,11 +900,28 @@ export function createHUD(canvas) {
     txt(istr(m), mx, my + 13 * k, F.btnNum, m > 0 ? '#ffffff' : 'rgba(255,255,255,0.4)', 'center');
     if (locked) T(ST.tag, 'LOCK', mx, my - L.sr - 11 * k, 0.5, 1);
     // situational buttons
+    const bf = S.throttleMode ? 'slow' : 'brake';
     if (sc.brake && sc.jump) {
-      actBtn('brake', 'brake', L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
+      actBtn('brake', bf, L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
       actBtn('jump', 'jump', L.sit2.x, L.sit2.y, L.sr, pressed.jump > 0);
     } else if (sc.jump) actBtn('jump', 'jump', L.sit.x, L.sit.y, L.sr, pressed.jump > 0);
-    else if (sc.brake) actBtn('brake', 'brake', L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
+    else if (sc.brake) actBtn('brake', bf, L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
+    // campaign context action (DOCK / BOARD / LAND / LAUNCH / EXIT …): a pill above the thumb cluster
+    if (S.useLabel) {
+      const w = 132 * k, h = 38 * k, ux = L.fx + L.fr - w, uy = L.sit.y - L.sr - h - 16 * k;
+      glow(CYAN, ux + w / 2, uy + h / 2, w * 1.3, 0.35 + 0.2 * Math.sin(t * 5));
+      rectBtn('use', ux, uy, w, h, S.useLabel, 1, 1, true);
+    }
+  }
+  // manual throttle gauge next to THRUST: −30 % (reverse) … 100 %, a tick at zero
+  function drawThrottle(S, bx, by) {
+    const h = L.sr * 3, w = 7 * k, gx = bx - L.sr - 16 * k, gy0 = by + L.sr, gy1 = gy0 - h;
+    const thr = clamp(S.throttle || 0, -0.3, 1), z = gy0 - h * (0.3 / 1.3), yv = gy0 - h * ((thr + 0.3) / 1.3);
+    x.globalAlpha = 0.8; fill('rgba(4,10,22,0.7)'); x.fillRect(gx - 2 * k, gy1 - 2 * k, w + 4 * k, h + 4 * k);
+    x.globalAlpha = 1; fill(thr >= 0 ? (S.boosting ? '#fff0b8' : GOLD) : '#7fd0ff');
+    x.fillRect(gx, Math.min(z, yv), w, Math.abs(z - yv));
+    fill('#ffffff'); x.fillRect(gx - 3 * k, z - 0.75 * k, w + 6 * k, 1.5 * k);
+    txt(istr(Math.round(thr * 100)) + '%', gx + w / 2, gy1 - 9 * k, F.tiny, '#ffffff', 'center');
   }
 
   function segBar(px, py, f, col, a) {
@@ -942,7 +990,7 @@ export function createHUD(canvas) {
     const rd = S.radar, bl = rd && rd.blips, n = bl ? bl.length : 0;
     if (n) {
       const rr2 = R - 6 * k, q1 = 1.6 * k, q2 = 2.2 * k, q3 = 4 * k;
-      for (let pass = 0; pass < 5; pass++) {
+      for (let pass = 0; pass < 6; pass++) {
         let any = false;
         x.beginPath();
         for (let i = 0; i < n; i++) {
@@ -957,6 +1005,7 @@ export function createHUD(canvas) {
           else if (pass === 1) x.rect(px - q1, py - q1, 2 * q1, 2 * q1);
           else if (pass === 2) { x.moveTo(px + 3.5 * k, py); x.arc(px, py, 3.5 * k, 0, TAU); }
           else if (pass === 3) x.rect(px - q2, py - q2, 2 * q2, 2 * q2);
+          else if (pass === 5) { x.moveTo(px, py - q2 * 1.3); x.lineTo(px + q2 * 1.3, py); x.lineTo(px, py + q2 * 1.3); x.lineTo(px - q2 * 1.3, py); x.closePath(); }
           else { x.moveTo(px, py - q3); x.lineTo(px + q3, py); x.lineTo(px, py + q3); x.lineTo(px - q3, py); x.closePath(); }
           any = true;
         }
@@ -1244,7 +1293,14 @@ export function createHUD(canvas) {
       if (S.best !== bestN) { bestN = S.best; bestS = 'BEST  ' + grp(S.best); }
       T(ST.best, bestS, lx, L.mY + 94 * k, 0.5, 1);
     }
-    rectBtn('start', lx - L.mStartW / 2, L.mStartY, L.mStartW, L.mStartH, 'START', 2, 1, true);
+    // story campaign first, the classic endless run underneath (+ NEW CAMPAIGN when a save exists)
+    rectBtn('campaign', lx - L.mStartW / 2, L.mStartY, L.mStartW, L.mStartH, S.campaignLabel || 'CAMPAIGN', 2, 1, true);
+    const ry = L.mStartY + L.mStartH + 10 * k, rh = 38 * k;
+    if (S.hasSave) {
+      const hw = (L.mStartW - 10 * k) / 2;
+      rectBtn('start', lx - L.mStartW / 2, ry, hw, rh, 'ENDLESS', 0, 1, true);
+      rectBtn('newCampaign', lx - L.mStartW / 2 + hw + 10 * k, ry, hw, rh, 'NEW GAME', 0, 1, true);
+    } else rectBtn('start', lx - L.mStartW / 2, ry, L.mStartW, rh, 'ENDLESS RUN', 0, 1, true);
     if (L.wide) {
       const ci = (st.tilt ? 1 : 0) | (st.invertY ? 2 : 0) | (st.autoFire ? 4 : 0);
       blit(sp(CARD_KEYS[ci], L.mCardW, L.mCardH, paintMenuCard, ci), L.mCardX, L.mCardY, 1);
@@ -1257,7 +1313,7 @@ export function createHUD(canvas) {
       const tw = Math.min(260 * k, W - 40 * k), th = 34 * k;
       for (let i = 0; i < 3; i++) {
         const on = i === 0 ? st.tilt : i === 1 ? st.invertY : st.autoFire;
-        rectBtn(TOGGLE_IDS[i], W / 2 - tw / 2, L.mStartY + L.mStartH + 14 * k + i * (th + 8 * k), tw, th,
+        rectBtn(TOGGLE_IDS[i], W / 2 - tw / 2, L.mStartY + L.mStartH + 62 * k + i * (th + 8 * k), tw, th,
           TOGGLE_LABELS[i] + (on ? ':  ON' : ':  OFF'), 0, 1, true);
       }
     }
@@ -1274,7 +1330,12 @@ export function createHUD(canvas) {
     T(ST.sub, pauseS, W / 2, H * 0.27 + 30 * k, 0.5, 1);
     const bw = 230 * k, by = H * 0.27 + 56 * k;
     rectBtn('resume', W / 2 - bw / 2, by, bw, 50 * k, 'RESUME', 1, 1, true);
-    rectBtn('home', W / 2 - bw / 2, by + 62 * k, bw, 40 * k, '◀ MENU', 0, 1, true);
+    if (campaignMode) {
+      const hw = (bw - 10 * k) / 2;
+      rectBtn('map', W / 2 - bw / 2, by + 60 * k, hw, 40 * k, 'GALAXY MAP', 0, 1, true);
+      rectBtn('hangar', W / 2 - bw / 2 + hw + 10 * k, by + 60 * k, hw, 40 * k, 'HANGAR', 0, 1, true);
+      rectBtn('home', W / 2 - bw / 2, by + 110 * k, bw, 36 * k, 'SAVE & QUIT', 0, 1, true);
+    } else rectBtn('home', W / 2 - bw / 2, by + 62 * k, bw, 40 * k, '◀ MENU', 0, 1, true);
     topBtn('mute', W - 10 * k - L.tb, S.muted ? 'muted' : 'mute');
   }
   function drawOver(S) {
@@ -1283,6 +1344,14 @@ export function createHUD(canvas) {
     x.globalAlpha = 0.64 * ease; fill('#02030a'); x.fillRect(0, 0, W, H);
     const y0 = Math.max(42 * k, H * 0.14);
     T(ST.h2red, 'SHIP DESTROYED', W / 2, y0 + dy, 0.5, ease);
+    if (o.campaign) {                                  // campaign: no game over — respawn in orbit, keep your gear
+      T(ST.sub, o.campaign, W / 2, y0 + 34 * k + dy, 0.5, ease);
+      const bw = 200 * k, bh = 48 * k, bg = 14 * k, by = y0 + 70 * k + dy;
+      const ready = age > 0.7, ba = ease * (ready ? 1 : 0.55);
+      rectBtn('respawn', W / 2 - bw - bg / 2, by, bw, bh, 'RESPAWN', 1, ba, ready);
+      rectBtn('home', W / 2 + bg / 2, by, bw, bh, 'SAVE & QUIT', 0, ba, ready);
+      return;
+    }
     if (o.score !== ovScN) { ovScN = o.score; ovScS = grp(o.score); }
     T(ST.big, ovScS, W / 2, y0 + 44 * k + dy, 0.5, ease);
     if (o.newBest) T(ST.newBest, 'NEW BEST!', W / 2, y0 + 82 * k + dy, 0.5, ease * (0.65 + 0.35 * Math.sin(t * 6)));
@@ -1371,9 +1440,85 @@ export function createHUD(canvas) {
     }
   }
 
+  // campaign derelicts (S.markers: [{ x, y, label, color, dist, progress, salvaging, onScreen, story }]):
+  // a hexagon, the name + distance, and a salvage ring that fills while you hold position
+  function drawMarkers(S, t) {
+    const ms = S.markers, n = ms ? ms.length : 0;
+    for (let i = 0; i < n; i++) {
+      const o = ms[i], c = css(o.color, GREEN), r = (o.dist < 200 ? 11 : 8) * k;
+      const a = o.onScreen ? 0.95 : 0.6 + 0.3 * Math.sin(t * 5);
+      x.globalAlpha = a; lw(1.8 * k); strk(c);
+      x.beginPath();
+      for (let j = 0; j < 6; j++) { const an = j * Math.PI / 3; x[j ? 'lineTo' : 'moveTo'](o.x + Math.cos(an) * r, o.y + Math.sin(an) * r); }
+      x.closePath(); x.stroke();
+      if (o.progress > 0) {
+        lw(3.2 * k); strk(o.salvaging ? '#ffffff' : c);
+        x.beginPath(); x.arc(o.x, o.y, r + 5 * k, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(o.progress, 0, 1)); x.stroke();
+      }
+      if (o.dist < 650 || o.story || o.salvaging) {         // far wrecks: just the hexagon (labels would pile up)
+        T(pwStyle(c), o.label, o.x, o.y - r - 9 * k, 0.5, a);
+        if (o.salvaging) T(ST.locked, 'SALVAGING ' + istr(o.progress * 100) + '%', o.x, o.y + r + 13 * k, 0.5, 1);
+        else T(ST.tiny, dstr(o.dist), o.x, o.y + r + 10 * k, 0.5, a * 0.9);
+      }
+    }
+  }
+  // boss health (S.boss: { name, frac })
+  function drawBoss(S) {
+    const b = S.boss;
+    if (!b) return;
+    const w = Math.min(420 * k, W * 0.5), h = 7 * k, bx = W / 2 - w / 2, by = L.obY + L.obH + 26 * k;
+    T(pwStyle(GOLD), b.name, W / 2, by - 9 * k, 0.5, 1);
+    x.globalAlpha = 0.8; fill('rgba(10,6,4,0.75)'); x.fillRect(bx - 2 * k, by - 2 * k, w + 4 * k, h + 4 * k);
+    x.globalAlpha = 1; fill('#ff5a3c'); x.fillRect(bx, by, w * clamp(b.frac, 0, 1), h);
+  }
+
+  // on foot (campaign): crosshair, what you're looking at, USE / JUMP, suit + oxygen, the way back to the ship
+  function drawFoot(S, t) {
+    drawVignette(S, t);
+    if (S.markers) drawMarkers(S, t);
+    const sm = S.shipMarker;
+    if (sm) {
+      const a = sm.onScreen ? 0.9 : 0.55 + 0.3 * Math.sin(t * 4);
+      x.globalAlpha = a; lw(2 * k); strk(CYAN);
+      x.beginPath(); x.moveTo(sm.x, sm.y - 9 * k); x.lineTo(sm.x + 8 * k, sm.y + 6 * k); x.lineTo(sm.x - 8 * k, sm.y + 6 * k); x.closePath(); x.stroke();
+      T(pwStyle(CYAN), 'YOUR SHIP', sm.x, sm.y - 18 * k, 0.5, a);
+      T(ST.tiny, dstr(sm.dist), sm.x, sm.y + 16 * k, 0.5, a);
+    }
+    // crosshair
+    const cx = W / 2, cy = H / 2, hot = !!S.focusLabel;
+    x.globalAlpha = 0.9; lw(1.6 * k); strk(hot ? GOLD : 'rgba(220,245,255,0.8)');
+    x.beginPath(); x.arc(cx, cy, hot ? 7 * k : 3 * k, 0, TAU); x.stroke();
+    if (hot) T(pwStyle(GOLD), S.focusLabel, cx, cy + 22 * k, 0.5, 1);
+    drawStick(S, t);
+    // suit + oxygen
+    const bw = 170 * k, bx = W / 2 - bw / 2, by = H - 34 * k;
+    x.globalAlpha = 0.75; fill('rgba(4,10,22,0.7)'); x.fillRect(bx - 8 * k, by - 16 * k, bw + 16 * k, 42 * k);
+    const suit = clamp((S.suit || 0) / 100, 0, 1), o2 = clamp(S.o2 || 0, 0, 1);
+    x.globalAlpha = 1;
+    T(ST.label, 'SUIT', bx, by - 8 * k, 0, 1); T(ST.label, 'OXYGEN', bx, by + 9 * k, 0, 1);
+    fill('rgba(255,255,255,0.12)'); x.fillRect(bx + 52 * k, by - 11 * k, bw - 52 * k, 6 * k); x.fillRect(bx + 52 * k, by + 6 * k, bw - 52 * k, 6 * k);
+    fill(suit < 0.3 ? RED : GREEN); x.fillRect(bx + 52 * k, by - 11 * k, (bw - 52 * k) * suit, 6 * k);
+    fill(o2 < 0.25 ? (Math.sin(t * 8) > 0 ? RED : ORANGE) : CYAN); x.fillRect(bx + 52 * k, by + 6 * k, (bw - 52 * k) * o2, 6 * k);
+    if (o2 < 0.25) T(ST.h2red, 'LOW OXYGEN', W / 2, H * 0.3, 0.5, 0.6 + 0.4 * Math.sin(t * 6));
+    // buttons
+    actBtn('jump', 'jump', L.sit.x, L.sit.y, L.sr, pressed.jump > 0);
+    if (S.useLabel) {
+      const w = 170 * k, h = 46 * k, ux = L.fx + L.fr - w, uy = L.fy - h / 2;
+      glow(GOLD, ux + w / 2, uy + h / 2, w * 1.2, 0.35 + 0.2 * Math.sin(t * 5));
+      rectBtn('use', ux, uy, w, h, S.useLabel, 1, 1, true);
+    }
+    topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');
+    topBtn('pause', L.pauseX, 'pause');
+    if (campaignMode) { topBtn('map', L.mapX, 'map'); topBtn('hangar', L.hangarX, 'hangar'); }
+    drawTopBar(S, t);
+    drawWarnings(S, t);
+    drawBanner(S);
+  }
+
   function drawPlay(S, t) {
     drawVignette(S, t);
     drawItems(S);
+    if (S.markers) drawMarkers(S, t);
     drawTargets(S);
     drawLock(S, t);
     drawReticle(S);
@@ -1385,8 +1530,10 @@ export function createHUD(canvas) {
     topBtn('cam', L.camX, 'cam');
     topBtn('mute', L.muteX, S.muted ? 'muted' : 'mute');
     topBtn('pause', L.pauseX, 'pause');
+    if (campaignMode) { topBtn('map', L.mapX, 'map'); topBtn('hangar', L.hangarX, 'hangar'); }
     drawTopBar(S, t);
     drawPowers(S);
+    drawBoss(S);
     drawWarnings(S, t);
     drawBanner(S);
   }
@@ -1415,6 +1562,7 @@ export function createHUD(canvas) {
     else if (m === 'paused') { drawPlay(S, t); nRects = 0; drawPaused(S); }
     else if (m === 'over') drawOver(S);
     else if (m === 'upgrade') drawUpgrade(S);
+    else if (m === 'foot') drawFoot(S, t);
     else drawPlay(S, t);
     if (S.transition) drawTransition(S);
     const perfBottom = drawPerf(S);

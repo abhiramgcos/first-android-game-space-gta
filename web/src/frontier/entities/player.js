@@ -187,6 +187,7 @@ export function createPlayer(ctx) {
   const position = object.position, quaternion = object.quaternion;
   const velocity = new THREE.Vector3();
   const stats = {}, upgrades = {};
+  let gear = null;                             // campaign gear mods (entities/gear.js → setGear); null in Endless / Arena
   let C = ctx;
 
   // ---- private state ----
@@ -226,40 +227,69 @@ export function createPlayer(ctx) {
     forward(out) { return (out || new THREE.Vector3()).set(0, 0, -1).applyQuaternion(quaternion); },
     up(out) { return (out || new THREE.Vector3()).set(0, 1, 0).applyQuaternion(quaternion); },
     right(out) { return (out || new THREE.Vector3()).set(1, 0, 0).applyQuaternion(quaternion); },
-    update, setMode, placeAt, damage, applyPickup, applyUpgrade, setVisible, reset
+    update, setMode, placeAt, damage, applyPickup, applyUpgrade, setVisible, reset, setGear,
+    gearName: '',                              // name of the fitted cannon (campaign), shown as the weapon name
+    throttleMode: false, throttle: 0.5,        // campaign: manual throttle (−0.3 reverse … 1 full), see manualThrottle()
+    parked: false                              // campaign: docked / landed with the engines off
   };
 
   function sfx(name) { const a = C.audio; if (a && a.play) a.play(name); }
 
   // ================= stats & upgrades =================
   const lv = id => upgrades[id] | 0;
+  const NOGEAR = {};
   function recomputeStats() {
     const engine = lv('engine'), plasma = lv('plasma'), regen = lv('regen'), mis = lv('missiles');
-    stats.cruise = BASE.cruise * (1 + 0.07 * engine);
-    stats.boostSpeed = BASE.boostSpeed * (1 + 0.08 * engine);
+    const g = gear || NOGEAR, n = k => +g[k] || 0;
+    stats.cruise = BASE.cruise * (1 + 0.07 * engine) * Math.max(0.5, 1 + n('cruise'));
+    stats.boostSpeed = BASE.boostSpeed * (1 + 0.08 * engine) * Math.max(0.5, 1 + n('boost'));
     stats.brakeSpeed = BASE.brakeSpeed;
-    stats.turnRate = BASE.turnRate * (1 + 0.06 * engine);
-    stats.boostDrain = BASE.boostDrain * (1 - 0.15 * engine);
-    stats.fireRate = BASE.fireRate * (1 + 0.2 * lv('rapid'));
+    stats.turnRate = BASE.turnRate * (1 + 0.06 * engine) * Math.max(0.5, 1 + n('turn'));
+    stats.boostDrain = BASE.boostDrain * (1 - 0.15 * engine) * Math.max(0.1, 1 - n('drain'));
+    stats.energyRegen = ENERGY_REGEN * Math.max(0.3, 1 + n('eregen'));
+    stats.infBoost = n('infboost') > 0;
+    stats.fireRate = BASE.fireRate * (1 + 0.2 * lv('rapid')) * Math.max(0.25, 1 + n('rof'));
     stats.plasma = plasma;
-    stats.damage = BASE.damage * (1 + 0.15 * lv('power')) * (1 + 0.35 * plasma);
-    stats.boltSpeed = BASE.boltSpeed;
-    stats.boltSize = 1 + 0.3 * plasma;
-    stats.boltLife = BASE.boltLife;
-    stats.spread = lv('spread');
-    stats.twin = lv('twin');
-    stats.homing = 0.15 * lv('homing');
-    stats.maxHull = BASE.maxHull + 25 * lv('hull');
-    stats.maxShield = BASE.maxShield + 25 * lv('shield');
-    stats.shieldRegen = BASE.shieldRegen * (1 + 0.4 * regen);
-    stats.shieldRegenDelay = BASE.shieldRegenDelay - 0.6 * regen;
-    stats.maxMissiles = BASE.maxMissiles + 2 * mis;
-    stats.missileDamage = BASE.missileDamage * (1 + 0.25 * mis);
-    stats.magnetRadius = BASE.magnetRadius + 25 * lv('magnet');
-    stats.armor = 0.1 * lv('armor');
+    stats.damage = BASE.damage * (1 + 0.15 * lv('power')) * (1 + 0.35 * plasma) * Math.max(0.25, 1 + n('dmg'));
+    stats.boltSpeed = BASE.boltSpeed * Math.max(0.5, 1 + n('bspd'));
+    stats.boltSize = 1 + 0.3 * plasma + n('bsize');
+    stats.boltLife = BASE.boltLife * Math.max(0.5, 1 + n('blife'));
+    stats.spread = lv('spread') + Math.round(n('spread'));
+    stats.twin = Math.max(lv('twin'), Math.round(n('twin')));
+    stats.homing = Math.min(1, 0.15 * lv('homing') + n('homing'));
+    stats.maxHull = Math.max(30, BASE.maxHull + 25 * lv('hull') + n('hull'));
+    stats.maxShield = Math.max(10, BASE.maxShield + 25 * lv('shield') + n('shield'));
+    stats.shieldRegen = BASE.shieldRegen * (1 + 0.4 * regen) * Math.max(0.2, 1 + n('sregen'));
+    stats.shieldRegenDelay = Math.max(0.4, BASE.shieldRegenDelay - 0.6 * regen - n('sdelay'));
+    stats.maxMissiles = Math.max(1, BASE.maxMissiles + 2 * mis + Math.round(n('mis')));
+    stats.missileDamage = BASE.missileDamage * (1 + 0.25 * mis) * Math.max(0.3, 1 + n('misdmg'));
+    stats.missileSpeedK = Math.max(0.5, 1 + n('misspd'));
+    stats.missileSplash = 16 * Math.max(0.3, 1 + n('missplash'));
+    stats.magnetRadius = BASE.magnetRadius + 25 * lv('magnet') + n('magnet');
+    stats.armor = Math.min(0.6, 0.1 * lv('armor') + n('armor'));
+    stats.lockTime = LOCK_TIME * Math.max(0.25, 1 - n('lock') - n('mislock'));
+    stats.hullRegen = n('regen');
+    stats.jumpK = 1 + n('jump');
+    stats.hoverK = Math.max(0.5, 1 + n('hover'));
+    stats.hazardResist = clamp(n('hazard'), 0, 1);
+    stats.boltColor = C && C.gear && C.gear.boltColor ? C.gear.boltColor : null;
     api.maxHull = stats.maxHull; api.maxShield = stats.maxShield; api.maxMissiles = stats.maxMissiles;
   }
+  // campaign: apply the fitted gear (null = none). Hull / shield / missiles keep their fill fraction.
+  function setGear(mods) {
+    const fh = api.maxHull > 0 ? api.hull / api.maxHull : 1, fs = api.maxShield > 0 ? api.shield / api.maxShield : 1;
+    const fm = api.maxMissiles > 0 ? api.missiles / api.maxMissiles : 1;
+    gear = mods && Object.keys(mods).length ? mods : null;
+    recomputeStats();
+    if (api.alive) {
+      api.hull = Math.max(1, Math.round(api.maxHull * fh));
+      api.shield = Math.round(api.maxShield * fs);
+      api.missiles = Math.round(api.maxMissiles * fm);
+    }
+    updateWeaponName();
+  }
   function updateWeaponName() {
+    if (api.gearName) { api.weaponName = api.gearName; return; }
     const t = lv('twin');
     let n = lv('plasma') > 0 ? 'PLASMA' : 'BLASTER';
     if (t >= 2) n = 'TRI ' + n; else if (t === 1) n = 'TWIN ' + n;
@@ -313,6 +343,8 @@ export function createPlayer(ctx) {
       }
       return 0;
     }
+    if (C.gear) { amount = C.gear.onPlayerDamage(amount, source, fromPoint); if (!(amount > 0)) return 0; }   // dodge, blast / boost armor, thorns
+    if (hazard && stats.hazardResist > 0) amount *= 1 - stats.hazardResist;
     amount *= 1 - (stats.armor || 0);
     // direction from the ship toward the attacker
     if (fromPoint && typeof fromPoint.x === 'number') _hd.set(fromPoint.x - position.x, fromPoint.y - position.y, fromPoint.z - position.z);
@@ -339,6 +371,10 @@ export function createPlayer(ctx) {
     const ev = hitRing[hitIdx = (hitIdx + 1) & 7];
     ev.amount = amount; ev.dir.copy(_hd); ev.shieldOnly = shieldOnly; ev.source = source || null;
     if (C.events) C.events.emit('playerHit', ev);
+    if (api.hull <= 0 && C.gear) {                 // PHOENIX relics: once per location, the ship refuses to die
+      const k = C.gear.tryPhoenix();
+      if (k > 0) { api.hull = Math.max(1, api.maxHull * k); api.shield = api.maxShield; api.invuln = 2; return amount; }
+    }
     if (api.hull <= 0) die();
     else if (api.hull < api.maxHull * 0.25 && alarmCd <= 0) { sfx('alarm'); alarmCd = 5; }
     return amount;
@@ -360,8 +396,10 @@ export function createPlayer(ctx) {
 
   // ================= flight =================
   function throttle(dt, inp, slowK) {
-    const s = stats, inf = api.pw.infinity > 0;
+    const s = stats, inf = api.pw.infinity > 0 || s.infBoost;
     if (api.pw.netted > 0) slowK *= 0.3;
+    if (api.mode === 'hover') slowK *= s.hoverK || 1;
+    if (api.throttleMode) return manualThrottle(dt, inp, slowK, inf);
     api.boosting = !!inp.boost && (inf || (!boostLock && api.energy > 0));
     if (api.boosting) {
       if (inf) { api.energy = 1; boostLock = false; }
@@ -372,11 +410,39 @@ export function createPlayer(ctx) {
       boostIdle = 0;
     } else {
       boostIdle += dt;
-      if (boostIdle > ENERGY_REGEN_DELAY) api.energy = Math.min(1, api.energy + ENERGY_REGEN * dt);
+      if (boostIdle > ENERGY_REGEN_DELAY) api.energy = Math.min(1, api.energy + (s.energyRegen || ENERGY_REGEN) * dt);
       if (boostLock && api.energy >= BOOST_RELOCK) boostLock = false;
     }
     const want = (api.boosting ? s.boostSpeed * (inf ? 1.22 : 1) : inp.brake ? s.brakeSpeed : s.cruise) * slowK;
     fwdSpeed = damp(fwdSpeed, want, want > fwdSpeed ? (api.boosting ? 2.2 : 1.3) : 2.6, dt);
+  }
+
+  // Campaign flight: the ship holds the throttle you set. THRUST (boost input) raises it, SLOW (brake input) lowers it
+  // to a full stop and a little reverse; holding THRUST at full throttle lights the afterburner (uses energy).
+  let fullHold = 0, zeroLock = false;
+  function manualThrottle(dt, inp, slowK, inf) {
+    const s = stats;
+    if (inp.boost) api.throttle = Math.min(1, api.throttle + dt * 0.75);
+    if (inp.brake) {                         // stops at zero; press SLOW again (from a standstill) for reverse
+      const was = api.throttle;
+      api.throttle = Math.max(zeroLock ? 0 : -0.3, api.throttle - dt * 1.1);
+      if (was > 0 && api.throttle <= 0) { api.throttle = 0; zeroLock = true; }
+    } else zeroLock = false;
+    if (api.parked) api.throttle = 0;
+    fullHold = inp.boost && api.throttle >= 1 ? fullHold + dt : 0;
+    api.boosting = fullHold > 0.35 && (inf || (!boostLock && api.energy > 0));
+    if (api.boosting) {
+      if (inf) { api.energy = 1; boostLock = false; }
+      else { api.energy -= s.boostDrain * dt; if (api.energy <= 0) { api.energy = 0; boostLock = true; } }
+      boostIdle = 0;
+    } else {
+      boostIdle += dt;
+      if (boostIdle > ENERGY_REGEN_DELAY) api.energy = Math.min(1, api.energy + (s.energyRegen || ENERGY_REGEN) * dt);
+      if (boostLock && api.energy >= BOOST_RELOCK) boostLock = false;
+    }
+    const want = (api.boosting ? s.boostSpeed * (inf ? 1.22 : 1) : api.throttle * s.cruise) * slowK;
+    fwdSpeed = damp(fwdSpeed, want, Math.abs(want) > Math.abs(fwdSpeed) ? (api.boosting ? 2.2 : 1.1) : 1.6, dt);
+    if (Math.abs(want) < 0.01 && Math.abs(fwdSpeed) < 0.4) fwdSpeed = 0;
   }
 
   // SPACE: stick → pitch / yaw rates in ship axes, roll auto-levels toward world up, velocity eases toward forward × speed.
@@ -480,7 +546,7 @@ export function createPlayer(ctx) {
 
     // jump
     if (inp.jump && jumpCd <= 0) {
-      velocity.y = Math.max(velocity.y, 0) + JUMP_SPEED;
+      velocity.y = Math.max(velocity.y, 0) + JUMP_SPEED * (s.jumpK || 1);
       jumpCd = JUMP_COOLDOWN; jumpLock = 0.35;
       sfx('jump');
       const fxm = C.fx;
@@ -621,8 +687,9 @@ export function createPlayer(ctx) {
       api.lockTarget = cand; api.locked = false; lockTimer = 0;
       if (cand && lockSfxCd <= 0) { sfx('lock'); lockSfxCd = 0.3; }
     }
-    if (cand && !api.locked) { lockTimer += dt; if (lockTimer >= LOCK_TIME) { api.locked = true; sfx('locked'); } }
-    api.lockProgress = cand ? (api.locked ? 1 : lockTimer / LOCK_TIME) : 0;
+    const lt = stats.lockTime || LOCK_TIME;
+    if (cand && !api.locked) { lockTimer += dt; if (lockTimer >= lt) { api.locked = true; sfx('locked'); } }
+    api.lockProgress = cand ? (api.locked ? 1 : lockTimer / lt) : 0;
   }
   function fireGun(W, fx, local) {
     _mz.copy(local).applyQuaternion(_qv).add(position);
@@ -640,7 +707,7 @@ export function createPlayer(ctx) {
     boltSpec.size = s.boltSize;
     boltSpec.homing = s.homing;
     boltSpec.target = s.homing > 0 ? (tgt || (api.locked ? api.lockTarget : null)) : null;
-    boltSpec.color = s.plasma > 0 ? PLASMA_COLOR : BOLT_COLOR;
+    boltSpec.color = s.boltColor || (s.plasma > 0 ? PLASMA_COLOR : BOLT_COLOR);
     const dmgK = api.pw.damage > 0 ? 2 : 1;
     boltSpec.damage = s.damage * dmgK * (s.twin >= 2 ? 0.75 : s.twin === 1 ? 0.8 : 1);
     if (s.twin >= 1) { fireGun(W, fx, GUN_L); fireGun(W, fx, GUN_R); if (s.twin >= 2) fireGun(W, fx, GUN_NOSE); }
@@ -675,7 +742,10 @@ export function createPlayer(ctx) {
     if ((!storm && api.missiles <= 0) || !W || !W.fireMissile) { sfx('click'); return; }
     pylonSide ^= 1;
     _mz.copy(pylonSide ? PYLON_R : PYLON_L).applyQuaternion(_qv).add(position);
-    missileSpec.speed = Math.max(60, fwdSpeed) + 45;
+    const mk = stats.missileSpeedK || 1;
+    missileSpec.speed = (Math.max(60, fwdSpeed) + 45) * mk;
+    missileSpec.maxSpeed = 330 * mk; missileSpec.turnRate = 3.3 * (0.5 + 0.5 * mk);
+    missileSpec.splash = stats.missileSplash || 16;
     missileSpec.damage = stats.missileDamage * (pw.damage > 0 ? 2 : 1);
     W.fireMissile('player', _mz, _f, tg || (storm ? api.aimTarget : null), missileSpec);
     if (!storm) api.missiles--;
@@ -776,9 +846,16 @@ export function createPlayer(ctx) {
     for (const k in pw) if (k !== 'nets' && pw[k] > 0) pw[k] = Math.max(0, pw[k] - dt);
     if (pw.net <= 0) pw.nets = 0;
     if (pw.nano > 0 && !C.netAuthority && api.hull < api.maxHull) api.hull = Math.min(api.maxHull, api.hull + 9 * dt);
+    if (stats.hullRegen > 0 && !C.netAuthority && api.hull < api.maxHull) api.hull = Math.min(api.maxHull, api.hull + stats.hullRegen * dt);
     jumpCd -= dt; jumpLock -= dt; padCd -= dt; collideCd -= dt; alarmCd -= dt; hazardSfx -= dt;
     api.jumpReady = jumpCd <= 0 ? 1 : 1 - jumpCd / JUMP_COOLDOWN;
 
+    if (api.parked) {                          // docked at a station / landed / pilot out on foot: engines off, no combat
+      velocity.set(0, 0, 0); fwdSpeed = 0; api.speed = 0; api.boosting = false; api.throttle01 = 0;
+      clearLock(); api.aimTarget = null;
+      visuals(dt);
+      return;
+    }
     if (api.mode === 'hover') flyHover(dt, inp); else flySpace(dt, inp);
     collide();
     if (!api.alive) return;
@@ -816,7 +893,7 @@ export function createPlayer(ctx) {
   function placeAt(p, f) {
     if (p) position.set(p.x, p.y, p.z);
     if (f && (f.x || f.y || f.z)) _pf.set(f.x, f.y, f.z).normalize(); else _pf.set(0, 0, -1).applyQuaternion(quaternion);
-    fwdSpeed = stats.cruise * 0.5;
+    fwdSpeed = api.throttleMode ? stats.cruise * Math.max(0, api.throttle) : stats.cruise * 0.5;
     if (api.mode === 'hover') {
       hYaw = Math.atan2(-_pf.x, -_pf.z); hPitch = 0;
       _e.set(0, hYaw, 0, 'YXZ'); quaternion.setFromEuler(_e);
