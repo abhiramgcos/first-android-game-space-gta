@@ -8,6 +8,7 @@
 import * as THREE from 'three/webgpu';
 import { pass } from 'three/tsl';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { store, setOrientation, goHome } from '../shared.js';
 import { createPerfStats, perfLines } from '../perfstats.js';
 import { mulberry32, createEvents, clamp, smoothstep } from './core/util.js';
@@ -184,6 +185,7 @@ async function main() {
     mode = 'endless'; ctx.campaign = null; ctx.gear = null;
     if (openReach) openReach.onLeave();
     player.gearName = ''; player.setGear(null); player.throttleMode = false; player.parked = false;
+    player.heatOn = false; player.heat = 0; player.venting = false; if (player.preset) player.setPreset(0);
     hud.setCampaign(false);
     if (panels) { panels.closeAll(); panels.clearComms(); }
   }
@@ -216,6 +218,7 @@ async function main() {
     mode = 'campaign'; ctx.gear = gearRt; ctx.campaign = campaign; campaign.active = true;
     hud.setCampaign(true);
     player.throttleMode = true; player.throttle = 0.5; player.parked = false;     // you fly it: the ship holds the throttle you set
+    player.heatOn = true; player.heat = 0; player.venting = false;
     if (isNew) { settings.cameraMode = 'cockpit'; saveSettings(); }                // pilot's-eye view by default
     if (isNew) inv.reset(); else inv.load();
     hasSave = true;
@@ -264,6 +267,7 @@ async function main() {
     player.placeAt(spaceWorld.spawn.position, spaceWorld.spawn.forward);
     campaign.enterPhase('space', spaceWorld);
     if (openReach) openReach.onArrive(id, spaceWorld);
+    buildLanes();
     audio.ambience(null);
     rig.snap();
     const L = LOC[id];
@@ -354,22 +358,73 @@ async function main() {
     for (let i = 0; i < st.ports.length; i++) { const d = st.ports[i].distanceTo(player.position); if (d < bd) { bd = d; best = i; } }
     return best >= 0 ? { i: best, d: bd, pos: st.ports[best], face: st.faces[best] } : null;
   }
+  let laneMesh = null, manualDock = null, missCd = 0;
+  function buildLanes() {
+    if (laneMesh) { scene.remove(laneMesh); laneMesh.geometry.dispose(); laneMesh = null; }
+    const st = spaceWorld && spaceWorld.station;
+    if (!st || mode !== 'campaign' || !campaign.stationHere()) return;
+    const geos = [];
+    for (let i = 0; i < st.ports.length; i++) for (let kk = 1; kk <= 10; kk++) {
+      const g = new THREE.BoxGeometry(0.7, 0.7, 0.7), q = _dv.copy(st.ports[i]).addScaledVector(st.faces[i], -kk * 34);
+      for (const sx of [-1, 1]) { const g2 = g.clone(); g2.translate(q.x + sx * 9, q.y + 6, q.z); geos.push(g2); }
+    }
+    const merged = mergeGeometries(geos);
+    laneMesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: new THREE.Color(0.25, 1.25, 0.6) }));
+    laneMesh.visible = false;
+    scene.add(laneMesh);
+  }
+  function updateManualDock(dt) {
+    manualDock = null;
+    if (missCd > 0) missCd -= dt;
+    if (laneMesh) laneMesh.visible = false;
+    if (mode !== 'campaign' || state !== 'play' || ctx.phase !== 'space' || dock || docked || player.parked) return;
+    const pt = nearestPort();
+    if (!pt || pt.d > 900) return;
+    if (laneMesh) laneMesh.visible = true;
+    if (pt.d > 420) return;
+    _dv.subVectors(pt.pos, player.position); const dist = _dv.length(); _dv.normalize();
+    const closing = Math.max(0, player.velocity.dot(_dv));
+    player.forward(_af);
+    const align = clamp(_af.dot(pt.face), 0, 1);
+    manualDock = { kind: 'dock', dist, closing, align };
+    if (openReach && !openReach.flag('dock_tutorial')) {
+      openReach.setFlag('dock_tutorial');
+      ctx.events.emit('dialogue', { speaker: 'ECHO', text: 'The tower has lit your lane. Fly in under 10 m/s, nose lined up with the rings, and we dock ourselves. Or tap DOCK and the station brings us in.' });
+    }
+    if (dist < 18 && missCd <= 0) {
+      if ((player.speed || 0) < 10 && align > 0.85) {
+        player.parked = true; player.throttle = 0; player.velocity.set(0, 0, 0);
+        player.position.copy(pt.pos); lookQ(pt.face, player.quaternion);
+        ctx.forceCockpit = true;
+        finishDock(false);
+        inv.state.credits += 60;
+        notice('Clean manual docking: +60 credits', '#6dff9a');
+      } else if (closing > 2) {
+        missCd = 3;
+        player.velocity.addScaledVector(_dv, -Math.max(20, closing * 1.2));
+        player.throttle = Math.min(player.throttle, 0);
+        fx.shake(0.5); audio.play('hit', { pitch: 0.6 });
+        notice('Missed approach: go around and try again', '#ff9a3c');
+      }
+    }
+  }
+  function finishDock(assist) {
+    docked = { stationId: campaign.stationHere() };
+    showBanner('DOCKED', STATIONS[docked.stationId].name);
+    if (assist) { scene.remove(assistTug); openReach.afterAssist(); }
+    if (openReach) openReach.onDocked(campaign.location);
+    panels.openStation(docked.stationId);
+  }
   function dockAtStation() {
     const pt = nearestPort();
     if (!pt) return;
     const assist = openReach ? openReach.dockAssist(player.hull / (player.maxHull || 1)) : false;
     if (assist) { if (!assistTug) assistTug = createTugMesh(); scene.add(assistTug); }
-    beginDock(pt.pos, pt.face, () => {
-      docked = { stationId: campaign.stationHere() };
-      showBanner('DOCKED', STATIONS[docked.stationId].name);
-      if (assist) { scene.remove(assistTug); openReach.afterAssist(); }
-      if (openReach) openReach.onDocked(campaign.location);
-      panels.openStation(docked.stationId);
-    }, assist ? 5.5 : 0);
+    beginDock(pt.pos, pt.face, () => finishDock(assist), assist ? 5.5 : 0);
   }
   function undock() {
     const pt = nearestPort();
-    docked = null; ctx.forceCockpit = false;
+    docked = null; ctx.forceCockpit = false; missCd = 5;
     if (pt) player.placeAt(_dv.copy(pt.pos).addScaledVector(pt.face, -12), pt.face.clone().negate());
     player.parked = false; player.throttle = 0.25;
     rig.snap();
@@ -663,6 +718,7 @@ async function main() {
       case 'retry': audio.play('click'); if (mode === 'campaign') respawn(); else startRun(); break;
       case 'respawn': audio.play('click'); respawn(); break;
       case 'use': doAction(); break;
+      case 'pwr': if (mode === 'campaign') { player.setPreset(player.preset + 1); audio.play('click'); const PN = ['Balanced', 'Acceleration', 'Weapon cooling', 'Shield recovery']; notice('Power: ' + PN[player.preset], '#5fe3ff'); } break;
       case 'campaign': audio.play('click'); enterCampaign(!inv.exists()); break;
       case 'newCampaign':
         audio.play('click');
@@ -725,6 +781,7 @@ async function main() {
       ctx.powers.update(dt);
       ctx.derelicts.update(dt);
       if (openReach && mode === 'campaign') openReach.update(dt);
+      if (mode === 'campaign') updateManualDock(dt);
       if (ctx.gear) ctx.gear.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
       dir().update(dt, ctx);
@@ -826,7 +883,9 @@ async function main() {
     S.joystick = input.joystick || null;
     S.showControls.brake = ctx.phase === 'space' || !!camp; S.showControls.jump = ctx.phase === 'surface';
     S.throttleMode = !!player.throttleMode; S.throttle = player.throttle;
-    S.instrument = mode === 'campaign' && openReach && (state === 'play' || state === 'foot') ? openReach.instrument : null;
+    S.instrument = mode === 'campaign' && (state === 'play' || state === 'foot') ? (manualDock || (openReach && openReach.instrument)) : null;
+    S.heat = mode === 'campaign' ? player.heat / 100 : null; S.venting = !!player.venting;
+    S.preset = mode === 'campaign' ? player.preset : null; S.presetName = player.PRESETS ? player.PRESETS[player.preset].id : 'BAL';
     if (state === 'play' || state === 'dying') { ctx.powers.hud(S, project, W, H); if (camp) ctx.derelicts.hud(S, project, W, H); else S.markers = null; }
     else { S.powers = null; S.items = null; S.markers = null; }
     const bs = camp && camp.boss && camp.boss.enemy && camp.boss.enemy.alive ? camp.boss.enemy : null;
