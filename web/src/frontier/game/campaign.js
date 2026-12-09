@@ -1,7 +1,7 @@
 // Frontier story campaign: the director for campaign mode (main.js swaps it in for game/director.js).
 //   createCampaign(ctx, inv) -> Campaign
 //   planLocation(id) -> plan for createSpaceWorld / createSurfaceWorld (recoloured planet, belt, sibling planets in the sky)
-//   arrive(id), enterPhase(phase, world), update(dt)          content: Hollow patrols / outposts, monsters, derelicts, bosses
+//   arrive(id), enterPhase(phase, world), update(dt)          content: pirate patrols / outposts, monsters, derelicts, bosses
 //   objective { text, progress, done }, hint, sectorLine     HUD
 //   canTravel(id) -> { ok, reason }, equip(id), craft(rid), scrap(id)
 //   collectLoot(pickup), onSalvaged(derelict)                 hooks for entities/pickups.js and entities/derelicts.js
@@ -14,6 +14,7 @@ import { SYS, LOC, START_LOCATION, dangerToDifficulty, BACKDROP_R } from './gala
 import { ITEM, TIERS, MAT, CAT, RECIPE, rollItem, randomItem } from './items.js';
 import { MISSIONS, CHAPTERS, BOSSES, WORLD_BOSSES, ENEMY_DROPS, HOLLOW_TYPES } from './story.js';
 import { envVariant } from '../world/environments.js';
+import { GOOD, GOODS, STATIONS, sellPrice, buyPrice, MAT_PRICE, SHIP_UPGRADE, upgradeCost, outfitterStock, itemPrice } from './trade.js';
 
 const COL = { info: '#5fe3ff', warn: '#ff9a3c', danger: '#ff4a5a', objective: '#ff4fd8', gold: '#ffd24a', loot: '#7dffb0' };
 const MONSTER_NAME = { drake: 'Ember Drake', leviathan: 'Void Leviathan', swarmer: 'Hive Swarmer', stalker: 'Stalker', sentinel: 'Choir Sentinel', goldDrake: 'Golden Drake' };
@@ -70,8 +71,101 @@ export function createCampaign(ctx, inv) {
       index: SYSTEMS_INDEX[L.sys] * 5 + sys.locations.indexOf(id), seed: hashString('loc:' + id), name: sys.name, planetName: L.name,
       starColor: new THREE.Color(sys.rgb[0], sys.rgb[1], sys.rgb[2]), starType: sys.star,
       envId: L.env || 'desert', env, key: 'loc-' + id, belt: L.kind === 'belt', tint: L.tint || 0,
-      difficulty: dangerToDifficulty(L.danger), boss: false, backdrops, locId: id
+      difficulty: dangerToDifficulty(L.danger), boss: false, backdrops, locId: id,
+      station: !!STATIONS[id]          // trading posts get a dockable station; everywhere else a big wreck
     };
+  }
+
+  // ======================================================== stations: trade, outfitter, shipyard
+  const stockCache = {};
+  function stationStock(id) {
+    const key = id + ':' + (S.visits[id] | 0);
+    if (!stockCache[key]) stockCache[key] = outfitterStock(mulberry32(hashString(key)), LOC[id].danger, 8);
+    return stockCache[key];
+  }
+  function buyGood(stationId, gid, n) {
+    const p = buyPrice(stationId, gid);
+    if (!p) return 0;
+    n = Math.min(n, Math.floor(S.credits / p), inv.cargoCap() - inv.cargoUsed());
+    if (n <= 0) return 0;
+    S.credits -= p * n; inv.addGood(gid, n); inv.save();
+    return n;
+  }
+  function sellGood(stationId, gid, n) {
+    const p = sellPrice(stationId, gid);
+    if (!p) return 0;
+    n = inv.removeGood(gid, n);
+    S.credits += p * n; inv.save();
+    return n;
+  }
+  function sellMat(mid, n) {
+    const p = MAT_PRICE[mid] | 0;
+    if (!p) return 0;
+    n = Math.min(n, inv.mat(mid));
+    if (n <= 0) return 0;
+    inv.state.mats[mid] -= n; S.credits += p * n; inv.save();
+    return n;
+  }
+  function buyItem(stationId, id) {
+    const it = ITEM[id], p = it ? itemPrice(it) : 0;
+    if (!p || S.credits < p) return false;
+    S.credits -= p; giveItem(id); inv.save();
+    return true;
+  }
+  function sellItem(id) { const v = inv.sellItem(id); if (v) applyGear(); return v; }
+  function buyUpgrade(uid) {
+    const u = SHIP_UPGRADE[uid], lv = (S.ship[uid] | 0);
+    if (!u || lv >= u.max) return false;
+    const c = upgradeCost(u, lv);
+    if (S.credits < c) return false;
+    S.credits -= c; S.ship[uid] = lv + 1; inv.save();
+    applyGear();
+    return true;
+  }
+  function repairCost() {
+    const p = ctx.player;
+    if (!p) return 0;
+    const L = loc();
+    return Math.round(((p.maxHull - p.hull) * 3 + (p.maxMissiles - p.missiles) * 25) * (0.7 + 0.15 * (L ? L.danger : 1)));
+  }
+  function repair() {
+    const p = ctx.player, c = repairCost();
+    if (!p || c <= 0 || S.credits < c) return false;
+    S.credits -= c; p.hull = p.maxHull; p.shield = p.maxShield; p.missiles = p.maxMissiles; inv.save();
+    return true;
+  }
+  Object.assign(C, { stationStock, buyGood, sellGood, sellMat, buyItem, sellItem, buyUpgrade, repairCost, repair,
+    stationHere: () => (STATIONS[S.location] ? S.location : null), giveGood, lootRoll });
+
+  // goods into the hold (+ a toast); returns how many fitted
+  function giveGood(gid, n, quiet) {
+    const g = GOOD[gid];
+    if (!g) return 0;
+    const k = inv.addGood(gid, n);
+    if (!quiet) {
+      if (k > 0) emit('loot', { kind: 'good', id: gid, name: g.name, color: g.color, n: k, total: inv.good(gid), cap: inv.cargoCap(), used: inv.cargoUsed() });
+      if (k < n) notice('Cargo hold full: sell goods at a trading station', COL.warn);
+    }
+    return k;
+  }
+  // a random good for this place (danger shifts it toward the valuable ones; pirates carry contraband)
+  function randomGood(pirate) {
+    const L = loc(), d = L ? L.danger : 1;
+    if (pirate && rng() < 0.5) return 'contraband';
+    const w = GOODS.filter(g => !g.illegal).map(g => [g.id, g.base < 100 ? 6 : g.base < 200 ? 3 + d * 0.3 : g.base < 450 ? 0.6 + d * 0.35 : 0.2 + d * 0.2]);
+    if (L && L.sys === 'glasswind') w.push(['gems', 3]);
+    return pickWeighted(rng, w);
+  }
+  // the contents of a container (derelict room locker, planet cache…): credits + maybe goods, gear, materials
+  function lootRoll(size, opts) {
+    const L = loc(), d = L ? L.danger : 1, luck = K().luck || 0, out = { credits: 0, items: [], mats: [], goods: [] };
+    out.credits = Math.round((15 + rng() * 40) * (0.6 + d * 0.4) * size * (1 + (K().credits || 0)) / 5) * 5;
+    if (rng() < 0.55 * size) out.goods.push([randomGood(opts && opts.pirate), 1 + Math.floor(rng() * 2 * size)]);
+    if (rng() < 0.28 * size + luck * 0.3) out.items.push(rollItem(rng, d, luck, opts && opts.minTier || 1));
+    if (rng() < 0.4) out.mats.push(['scrap', 1 + Math.floor(rng() * 4 * size)]);
+    const mons = L ? (L.orbit.monsters || []).concat(L.kind === 'planet' ? L.surface.monsters || [] : []) : [];
+    if (mons.length && rng() < matChance(0.12 * size)) { const t = mons[Math.floor(rng() * mons.length)][0]; if (LOC_MATS[t]) out.mats.push([LOC_MATS[t], 1]); }
+    return out;
   }
   const SYSTEMS_INDEX = { cinder: 0, tidewell: 1, drakon: 2, glasswind: 3, hollow: 4, cradle: 5 };
 
@@ -151,8 +245,9 @@ export function createCampaign(ctx, inv) {
     if (!pk) { if (opts.item) giveItem(opts.item); else if (opts.mat) giveMat(opts.mat, opts.n || 1); return; }
     const a = rng() * TAU, s = 10 + rng() * 14;
     _w.set(Math.cos(a) * s, (world && world.kind === 'surface') ? 12 + rng() * 6 : (rng() - 0.5) * s, Math.sin(a) * s);
-    const color = opts.item ? TIERS[ITEM[opts.item].tier].color : MAT[opts.mat].color;
-    pk.spawn('loot', pos, { item: opts.item || '', mat: opts.mat || '', n: opts.n || 1, color, life: 240, velocity: _w, attract: !!opts.attract });
+    const color = opts.item ? TIERS[ITEM[opts.item].tier].color : opts.good ? GOOD[opts.good].color : MAT[opts.mat].color;
+    pk.spawn('loot', pos, { item: opts.item || '', mat: opts.mat || opts.good || '', n: opts.n || 1, color, life: 240, velocity: _w, attract: !!opts.attract,
+      label: opts.good ? 'good' : '' });
   }
   function collectLoot(p) {
     if (p.kind === 'upgrade') {                    // classic upgrade crate → a random piece of gear
@@ -164,6 +259,10 @@ export function createCampaign(ctx, inv) {
     if (p.item && ITEM[p.item]) {
       const it = ITEM[p.item], isNew = giveItem(p.item);
       return { label: (isNew ? 'NEW: ' : '') + it.name.toUpperCase(), color: TIERS[it.tier].color };
+    }
+    if (p.label === 'good' && GOOD[p.mat]) {
+      const k = giveGood(p.mat, p.n || 1);
+      return { label: k ? '+' + k + ' ' + GOOD[p.mat].name.toUpperCase() : 'CARGO HOLD FULL', color: GOOD[p.mat].color };
     }
     if (p.mat && MAT[p.mat]) {
       giveMat(p.mat, p.n || 1);
@@ -193,6 +292,7 @@ export function createCampaign(ctx, inv) {
       const mons = L ? (L.orbit.monsters || []).concat(L.kind === 'planet' ? L.surface.monsters || [] : []) : [];
       if (mons.length && rng() < matChance(0.25)) { const t = mons[Math.floor(rng() * mons.length)][0]; if (LOC_MATS[t]) dropLoot(d.position, { mat: LOC_MATS[t], n: 1, attract: true }); }
       if (danger >= 4 && rng() < matChance(0.12)) dropLoot(d.position, { mat: 'hollowCore', n: 1, attract: true });
+      if (rng() < 0.45 * sk) dropLoot(d.position, { good: randomGood(false), n: 1 + Math.floor(rng() * 2 * sk), attract: true });   // cargo to trade
     }
     // traps
     const trap = d.trap | 0;
@@ -206,7 +306,7 @@ export function createCampaign(ctx, inv) {
   function springTrap(pos, n) {
     const en = ctx.enemies;
     if (!en || !en.spawn) return;
-    banner('IT\'S A TRAP', 'Hollow drones are waking up');
+    banner('IT\'S A TRAP', 'Pirate drones are waking up');
     if (ctx.audio) ctx.audio.play('alarm');
     for (let i = 0; i < n; i++) {
       const a = i / n * TAU + rng(), r = 60 + rng() * 60;
@@ -237,10 +337,44 @@ export function createCampaign(ctx, inv) {
       if (surface) { const h = world.heightAt(p.x, p.z); p.y = h + (kind === 'freighter' ? 3 : 1.2); }
       dl.spawn(kind, p, {
         surface, still: surface, vault: visitR() < 0.09 + luck * 0.2,
-        trap: !surface && L.danger >= 1 && visitR() < 0.13 ? 3 + Math.floor(visitR() * 3) : 0
+        trap: !surface && L.danger >= 1 && visitR() < 0.13 ? 3 + Math.floor(visitR() * 3) : 0,
+        boardable: !surface && (kind === 'freighter' || kind === 'shuttle'),     // big wrecks: dock and walk inside
+        foot: surface                                                            // planet wrecks: land and search on foot
       });
     }
+    if (surface) {                                   // supply caches scattered over the map (search on foot)
+      const cp = points('crate', 3 + Math.floor(L.danger / 2));
+      for (const p of cp) { p.y = world.heightAt(p.x, p.z) + 1.1; dl.spawn('cache', p, { surface: true, still: true, foot: true, vault: visitR() < 0.12 }); }
+    }
   }
+  // loot from a container on foot (locker, crate, cache, wreck): straight into the hold
+  function searchLoot(size, where, opts) {
+    const r = lootRoll(size, opts);
+    S.credits += r.credits;
+    for (const id of r.items) giveItem(id);
+    for (const [m, n] of r.mats) giveMat(m, n);
+    for (const [g, n] of r.goods) giveGood(g, n);
+    if (ctx.audio) ctx.audio.play('pickup');
+    notice((where || 'Found') + ': +' + r.credits + ' credits' + (r.items.length ? ', gear' : '') + (r.goods.length ? ', cargo' : ''), COL.loot);
+    inv.saveSoon();
+    return r;
+  }
+  // a derelict was boarded and left, or a planet wreck / cache searched on foot
+  function onExplored(d) {
+    if (!d || d.done) return;
+    if (ctx.derelicts) ctx.derelicts.complete(d);
+    S.stats.salvaged++;
+    const st = C.step;
+    if (st && st.type === 'salvage' && (!st.at || st.at === S.location)) { S.prog++; if (S.prog >= st.count) completeStep(); else refresh(true); }
+    inv.saveSoon();
+  }
+  function onStoryTaken(d) {
+    const st = C.step;
+    if (d) { d.story = null; if (ctx.derelicts) ctx.derelicts.complete(d); }
+    storyD = null;
+    if (st && st.type === 'salvageStory') completeStep();
+  }
+  Object.assign(C, { searchLoot, onExplored, onStoryTaken });
   function hollowSquad(anchor, n, aggro, tag) {
     const en = ctx.enemies, L = loc();
     for (let i = 0; i < n; i++) {
@@ -291,7 +425,7 @@ export function createCampaign(ctx, inv) {
       en.spawn(type, p, opts);
     }
   }
-  // Hollow outpost on the surface: shield generators guarded by turrets, tanks and a patrol
+  // pirate outpost on the surface: shield generators guarded by turrets, tanks and a patrol
   function spawnOutpost(nGens, mission) {
     const en = ctx.enemies, L = loc();
     if (!en || nGens <= 0) return;
@@ -318,7 +452,7 @@ export function createCampaign(ctx, inv) {
       _w.set(g.x, world.heightAt(g.x, g.z) + 60 + rng() * 30, g.z);
       en.spawn('fighter', _w, { tag: 'patrol', anchor: _w.clone(), patrolRadius: 90 + rng() * 60, leash: 900 });
     }
-    if (outpost.total) notice((mission ? 'Mission: ' : 'Hollow outpost: ') + outpost.total + ' shield generators', COL.objective);
+    if (outpost.total) notice((mission ? 'Mission: ' : 'Pirate outpost: ') + outpost.total + ' shield generators', COL.objective);
   }
   function spawnBoss(id, mission) {
     const B = BOSSES[id], en = ctx.enemies;
@@ -354,7 +488,8 @@ export function createCampaign(ctx, inv) {
     if (!best) best = pts[0] || playerPos().clone().add(_w.set(300, 0, -300));
     if (surface) best.y = world.heightAt(best.x, best.z) + 3;
     const kind = st.id === 'lantern9' ? 'shuttle' : 'freighter';
-    storyD = dl.spawn(kind, best, { story: st.id, name: st.name, trap: st.trap || 0, surface, still: surface, scale: kind === 'freighter' ? 1 : 1.2 });
+    storyD = dl.spawn(kind, best, { story: st.id, name: st.name, trap: st.trap || 0, surface, still: surface, scale: kind === 'freighter' ? 1 : 1.2,
+      boardable: !surface, foot: surface });
     if (storyD) notice('Marker: ' + st.name, COL.objective);
   }
 
@@ -490,6 +625,8 @@ export function createCampaign(ctx, inv) {
         for (const [m, c] of D.mats) if (rng() < matChance(c)) dropLoot(e.position, { mat: m, n: 1 });
         if (rng() < D.gear * (1 + (K().luck || 0) * 0.5)) dropLoot(e.position, { item: rollItem(rng, L ? L.danger : 1, K().luck || 0, D.minTier || 1) });
       }
+      const pc = { fighter: 0.08, gunship: 0.35, carrier: 1, tank: 0.15 }[type];          // pirates carry stolen cargo
+      if (pc && rng() < pc) dropLoot(e.position, { good: randomGood(true), n: type === 'carrier' ? 4 : 1 });
     }
     // outposts
     if (e.tag === 'gen' && outpost && outpost.gens.indexOf(e) >= 0) {
@@ -561,7 +698,7 @@ export function createCampaign(ctx, inv) {
       if (st.group === 'hollow') {
         if (countTag(e => !!HOLLOW_TYPES[e.type] && e.type !== 'generator' && e.type !== 'turret') < 4) {
           const pts = points('air', 1);
-          if (pts.length) { hollowSquad(pts[0], 3, true, 'reinf'); notice('Hollow hunters inbound', COL.warn); }
+          if (pts.length) { hollowSquad(pts[0], 3, true, 'reinf'); notice('Corsair hunters inbound', COL.warn); }
         }
       } else if (st.types) {
         const t = st.types[0];
@@ -570,14 +707,14 @@ export function createCampaign(ctx, inv) {
           !((t === 'stalker' || t === 'swarmer') && phase === 'space')) spawnMonsterGroup(t, t === 'swarmer' ? 5 : t === 'leviathan' ? 1 : 2, true);
       }
     }
-    // the occasional Hollow raid in orbit
+    // the occasional pirate raid in orbit
     if (phase === 'space' && L.orbit.hollow > 0 && en) {
       reinfT -= dt;
       if (reinfT <= 0) {
         reinfT = 80 + rng() * 50;
         if (countTag(e => e.tag === 'reinf' || e.tag === 'patrol') < 6 + L.danger) {
           const pts = points('air', 1);
-          if (pts.length) { hollowSquad(pts[0], 2 + Math.floor(L.danger / 2), true, 'reinf'); notice('Hollow raiders inbound', COL.warn); }
+          if (pts.length) { hollowSquad(pts[0], 2 + Math.floor(L.danger / 2), true, 'reinf'); notice('Pirate raiders inbound', COL.warn); }
         }
       }
     }

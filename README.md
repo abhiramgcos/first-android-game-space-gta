@@ -28,13 +28,13 @@ The app is smoother and full screen, and Frontier, Voyage and Classic work offli
 
 ### The story campaign
 
-The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI found in a dead beacon, and the dragons of L4332, whose golden bones can punch a ship through the Veil. Progress, gear and credits are saved on the device. If your ship is destroyed you respawn in orbit and keep your gear.
+The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI found in a dead beacon, the Red Corsair pirates, and the dragons of L4332, whose golden bones can punch a ship through the Veil. You fly with a throttle from the cockpit, dock at trading stations to sell cargo and upgrade the ship, board derelicts and walk their decks in your suit, and land on planets to explore them on foot. Progress, gear and credits are saved on the device. If your ship is destroyed you respawn in orbit and keep your gear.
 
 - [docs/STORY.md](docs/STORY.md): the story, cast and chapters
 - [docs/GALAXY.md](docs/GALAXY.md): all 24 planets and 6 asteroid belts
 - [docs/UPGRADES.md](docs/UPGRADES.md): all 200 upgrades, materials, monster drops and Workshop recipes
 
-Fly close to a derelict and slow down to salvage it. Fit loot in the **HANGAR** (one item per category). Forge mythic gear in the **WORKSHOP**, and travel from the **MAP**.
+Tap **DOCK**, **BOARD**, **LAND** and **EXIT SHIP** when they appear. On foot: left thumb walks, drag the right side to look, **USE** searches. Fit loot in the **HANGAR** (one item per category). Forge mythic gear in the **WORKSHOP**, and travel from the **MAP**.
 
 ### Power-ups
 

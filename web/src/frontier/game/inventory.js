@@ -4,6 +4,7 @@
 // Pure data + store; no three.js. gearMods() is what entities/gear.js applies to the ship.
 import { ITEM, ITEMS, CAT, CATEGORIES, RECIPE, TIERS, randomItem } from './items.js';
 import { START_LOCATION } from './galaxy.js';
+import { GOOD, cargoCapacity, shipMods, itemSellPrice } from './trade.js';
 
 const KEY = 'fr_campaign_v1';
 const MAX_KEYS = { twin: 1, infboost: 1, veil: 1, phoenix: 1, chainPct: 1, splashPct: 1 };   // not summed
@@ -15,6 +16,8 @@ function fresh() {
     items: { c_pulse: 1, s_deflector: 1, r_pod: 1 },
     equipped: { cannon: 'c_pulse', shield: 's_deflector', rack: 'r_pod' },
     mats: {},
+    goods: {},                     // trade goods in the cargo hold (game/trade.js)
+    ship: {},                      // shipyard upgrade levels
     mission: 0, step: 0, prog: 0, done: {}, chapterSeen: 0, briefed: {},
     bosses: {}, visits: {}, fresh: {},
     stats: { kills: 0, salvaged: 0, deaths: 0, crafted: 0, time: 0 }
@@ -76,10 +79,41 @@ export function createInventory(store) {
     unequip(cat) { if (inv.state.equipped[cat]) { delete inv.state.equipped[cat]; inv.save(); return true; } return false; },
     seen(id) { delete inv.state.fresh[id]; },
 
-    // summed modifiers of every fitted item
+    // ---- cargo (trade goods) ----
+    cargoCap() { return cargoCapacity(inv.state.ship); },
+    cargoUsed() { let n = 0; const g = inv.state.goods; for (const k in g) n += g[k] | 0; return n; },
+    good(id) { return inv.state.goods[id] | 0; },
+    // returns how many fitted in the hold
+    addGood(id, n = 1) {
+      if (!GOOD[id]) return 0;
+      const room = Math.max(0, inv.cargoCap() - inv.cargoUsed()), k = Math.min(room, n);
+      if (k > 0) { inv.state.goods[id] = (inv.state.goods[id] | 0) + k; inv.saveSoon(); }
+      return k;
+    },
+    removeGood(id, n = 1) {
+      const have = inv.state.goods[id] | 0, k = Math.min(have, n);
+      if (k > 0) { inv.state.goods[id] = have - k; if (!inv.state.goods[id]) delete inv.state.goods[id]; inv.saveSoon(); }
+      return k;
+    },
+    // sell gear to a station: full value in credits (the last fitted copy stays)
+    sellItem(id) {
+      const it = ITEM[id], s = inv.state;
+      if (!it || !inv.has(id)) return 0;
+      if (s.equipped[it.cat] === id && s.items[id] <= 1) return 0;
+      if (KEEP[id] && s.items[id] <= 1) return 0;
+      s.items[id]--;
+      if (s.items[id] <= 0) { delete s.items[id]; delete s.fresh[id]; }
+      const v = itemSellPrice(it);
+      s.credits += v;
+      inv.save();
+      return v;
+    },
+
+    // summed modifiers of every fitted item (+ the shipyard upgrades)
     gearMods(out) {
       out = out || {};
       for (const k in out) delete out[k];
+      shipMods(inv.state.ship, out);
       const eq = inv.state.equipped;
       for (const cat in eq) {
         const it = ITEM[eq[cat]];
@@ -142,6 +176,9 @@ export function createInventory(store) {
   function sanitize() {
     const s = inv.state;
     for (const id in s.items) if (!ITEM[id] || !(s.items[id] > 0)) delete s.items[id];
+    if (!s.goods || typeof s.goods !== 'object') s.goods = {};
+    if (!s.ship || typeof s.ship !== 'object') s.ship = {};
+    for (const id in s.goods) if (!GOOD[id] || !(s.goods[id] > 0)) delete s.goods[id];
     for (const cat in s.equipped) { const id = s.equipped[cat]; if (!ITEM[id] || !s.items[id] || ITEM[id].cat !== cat || !CAT[cat]) delete s.equipped[cat]; }
     if (!(s.credits >= 0)) s.credits = 0;
   }

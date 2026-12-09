@@ -34,6 +34,9 @@ import { createCampaign } from './game/campaign.js';
 import { LOC, SYS } from './game/galaxy.js';
 import { ITEM } from './game/items.js';
 import { createPanels } from './ui/panels.js';
+import { createAstronaut, O2_MAX } from './entities/astronaut.js';
+import { createInterior } from './world/interior.js';
+import { STATIONS } from './game/trade.js';
 
 setOrientation('landscape');
 const params = new URLSearchParams(location.search);
@@ -96,6 +99,7 @@ async function main() {
   ctx.director = createDirector(ctx);
   ctx.powers = createPowers(ctx);
   ctx.derelicts = createDerelicts(ctx);
+  ctx.astronaut = createAstronaut(ctx);           // campaign: the pilot on foot
   ctx.gear = null; ctx.campaign = null;          // campaign only
   const { player, director, audio, fx } = ctx;
   const inv = createInventory(store);
@@ -175,7 +179,7 @@ async function main() {
     if (mode !== 'campaign') return;
     if (campaign) { campaign.active = false; inv.save(); }
     mode = 'endless'; ctx.campaign = null; ctx.gear = null;
-    player.gearName = ''; player.setGear(null);
+    player.gearName = ''; player.setGear(null); player.throttleMode = false; player.parked = false;
     hud.setCampaign(false);
     if (panels) { panels.closeAll(); panels.clearComms(); }
   }
@@ -207,6 +211,8 @@ async function main() {
     if (!campaign) { gearRt = createGear(ctx); campaign = createCampaign(ctx, inv); }
     mode = 'campaign'; ctx.gear = gearRt; ctx.campaign = campaign; campaign.active = true;
     hud.setCampaign(true);
+    player.throttleMode = true; player.throttle = 0.5; player.parked = false;     // you fly it: the ship holds the throttle you set
+    if (isNew) { settings.cameraMode = 'cockpit'; saveSettings(); }                // pilot's-eye view by default
     if (isNew) inv.reset(); else inv.load();
     hasSave = true;
     const id = isNew ? campaign.startNew() : campaign.resume();
@@ -221,6 +227,10 @@ async function main() {
     campaign.begin();
   }
   function buildLocation(id) {
+    // whatever you were doing (walking, docked, docking) ends with the jump
+    if (ctx.astronaut.active) ctx.astronaut.leave();
+    if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
+    board = null; footEnv = null; dock = null; docked = null; ctx.forceCockpit = false; player.parked = false;
     clearEntities();
     disposeWorlds();
     campaign.arrive(id);
@@ -243,6 +253,9 @@ async function main() {
     const r = campaign.canTravel(id);
     if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
     audio.init();
+    if (state === 'panel' && panelFrom === 'foot') state = 'foot';
+    if (state === 'foot') leaveFoot(true);
+    player.parked = false; dock = null; docked = null; ctx.forceCockpit = false;
     if (state === 'paused' || state === 'panel') state = 'play';
     trans = null;
     beginTransition('warp', id);
@@ -259,15 +272,191 @@ async function main() {
   }
   // full-screen campaign panels pause the game
   function onPanelOpen() {
-    if (state === 'play' || state === 'paused' || state === 'transition') {
+    if (state === 'play' || state === 'paused' || state === 'transition' || state === 'foot') {
       panelFrom = state; state = 'panel';
       audio.engine(false, 0, false);
     }
   }
-  function onPanelClose() {
+  function onPanelClose(kind) {
     if (state !== 'panel') return;
     state = panelFrom;
     input.reset(); input.calibrateTilt();
+    if (kind === 'station' && docked) undock();
+  }
+
+  // ================= campaign: piloting actions, docking, boarding, landing, walking =================
+  let dock = null;            // docking flight in progress { t, dur, p0, q0, p1, q1, then }
+  let docked = null;          // { stationId } while sitting at a station port
+  let interior = null, board = null;   // the derelict interior you're walking and the derelict it belongs to
+  let action = null;          // what the USE button does right now { id, label, ... }
+  let footEnv = null, shipMarker = { x: 0, y: 0, dist: 0, onScreen: false };
+  const _dv = new THREE.Vector3(), _dq = new THREE.Quaternion(), _dm = new THREE.Matrix4(), UPV = new THREE.Vector3(0, 1, 0);
+  function lookQ(dirv, out) {               // ship faces −Z: quaternion pointing it along dirv
+    _dm.lookAt(_dv.set(0, 0, 0), dirv, Math.abs(dirv.y) > 0.98 ? new THREE.Vector3(0, 0, 1) : UPV);
+    return out.setFromRotationMatrix(_dm);
+  }
+  function beginDock(target, faceDir, then) {
+    player.parked = true; player.throttle = 0;
+    ctx.forceCockpit = true;
+    dock = { t: 0, dur: 3.2, p0: player.position.clone(), q0: player.quaternion.clone(), p1: target.clone(), q1: lookQ(faceDir, new THREE.Quaternion()), then };
+    audio.play('lock', { pitch: 0.7 });
+  }
+  function updateDock(dt) {
+    dock.t += dt;
+    const k = clamp(dock.t / dock.dur, 0, 1), e = k * k * (3 - 2 * k);
+    player.position.lerpVectors(dock.p0, dock.p1, e);
+    player.quaternion.slerpQuaternions(dock.q0, dock.q1, Math.min(1, e * 1.5));
+    if (k >= 1) { const f = dock.then; dock = null; audio.play('locked'); if (f) f(); }
+  }
+  function nearestPort() {
+    const st = spaceWorld && spaceWorld.station;
+    if (!st || ctx.phase !== 'space' || !campaign.stationHere()) return null;
+    let best = -1, bd = 1e9;
+    for (let i = 0; i < st.ports.length; i++) { const d = st.ports[i].distanceTo(player.position); if (d < bd) { bd = d; best = i; } }
+    return best >= 0 ? { i: best, d: bd, pos: st.ports[best], face: st.faces[best] } : null;
+  }
+  function dockAtStation() {
+    const pt = nearestPort();
+    if (!pt) return;
+    beginDock(pt.pos, pt.face, () => {
+      docked = { stationId: campaign.stationHere() };
+      showBanner('DOCKED', STATIONS[docked.stationId].name);
+      panels.openStation(docked.stationId);
+    });
+  }
+  function undock() {
+    const pt = nearestPort();
+    docked = null; ctx.forceCockpit = false;
+    if (pt) player.placeAt(_dv.copy(pt.pos).addScaledVector(pt.face, -12), pt.face.clone().negate());
+    player.parked = false; player.throttle = 0.25;
+    rig.snap();
+    notice('Undocked. Fly safe.', '#5fe3ff');
+  }
+  function boardDerelict(d) {
+    // fly alongside the hull, then suit up: the space world is swapped for the derelict's interior
+    _dv.subVectors(player.position, d.position); if (_dv.lengthSq() < 1) _dv.set(1, 0, 0);
+    _dv.normalize();
+    const target = d.position.clone().addScaledVector(_dv, d.radius + 7);
+    beginDock(target, _dv.clone().negate(), () => enterInterior(d));
+  }
+  function enterInterior(d) {
+    board = d;
+    const size = d.story ? 3 : d.kind === 'freighter' ? 3 : 2;
+    interior = createInterior(ctx, {
+      seed: (Math.random() * 1e9) >>> 0, size, story: d.story ? { name: d.name } : null,
+      onLoot: it => campaign.searchLoot(it.size, it.label === 'SUPPLY CRATE' ? 'Crate' : 'Locker'),
+      onStory: () => { campaign.onStoryTaken(d); },
+      onExit: () => leaveFoot(false)
+    });
+    detach(spaceWorld);
+    scene.add(interior.group);
+    ctx.astronaut.o2 = O2_MAX; ctx.astronaut.suit = 100;
+    ctx.astronaut.enter(interior, interior.spawn.position, interior.spawn.yaw);
+    footEnv = interior; state = 'foot'; ctx.forceCockpit = false;
+    input.reset(); rig.snap();
+    showBanner(d.name, 'Suit sealed · oxygen ' + O2_MAX + ' s · find the lockers');
+    audio.engine(false, 0, false);
+  }
+  function landShip() {
+    const g = groundUnder(player.position.x, player.position.z);
+    player.position.y = g + 2.2; player.parked = true; player.throttle = 0;
+    showBanner('LANDED', 'EXIT SHIP to explore on foot');
+    audio.play('jumpPad', { pitch: 0.6 });
+  }
+  function groundUnder(x, z) {
+    const w = ctx.world;
+    let g = w && w.heightAt ? w.heightAt(x, z) : 0;
+    if (w && w.hazardLevel != null && g < w.hazardLevel) g = w.hazardLevel;
+    return g;
+  }
+  function exitShip() {
+    // step out next to the ship onto the surface
+    const w = surfaceWorld;
+    player.right(_dv); _dv.y = 0; _dv.normalize();
+    const p = player.position.clone().addScaledVector(_dv, 5.5);
+    p.y = groundUnder(p.x, p.z);
+    const shipIt = { position: player.position, radius: 2.8, label: 'YOUR SHIP', verb: 'BOARD SHIP', done: false, ship: true, use() { leaveFoot(false); } };
+    const list = [shipIt];
+    for (const d of ctx.derelicts.list) {
+      if (d.done || !d.foot) continue;
+      const it = { position: d.position, radius: d.radius, label: d.story ? d.name : d.kind === 'cache' ? 'SUPPLY CACHE' : 'CRASHED ' + d.name.replace('DERELICT ', ''),
+        verb: d.story ? 'TAKE' : 'SEARCH', done: false, d,
+        use() {
+          it.done = true;
+          if (d.story) { campaign.onStoryTaken(d); campaign.searchLoot(1.5, 'Wreck'); }
+          else { campaign.searchLoot(d.kind === 'cache' ? (d.vault ? 2.2 : 1.1) : d.kind === 'freighter' ? 1.8 : 1.3, d.kind === 'cache' ? 'Cache' : 'Wreck'); campaign.onExplored(d); }
+        } };
+      list.push(it);
+    }
+    const breathable = w && (w.envId === 'jungle' || w.envId === 'ocean');
+    footEnv = {
+      kind: 'surface', gravity: w ? w.gravity || 9 : 9, interactables: list, o2Drain: breathable ? 0.25 : 0.7, speedK: 1, jumpK: 1,
+      floorAt: (x, z) => groundUnder(x, z),
+      collide(pos, r) {
+        if (!w || !w.collideSphere) return;
+        _dv.set(pos.x, pos.y + 0.9, pos.z);
+        const depth = w.collideSphere(_dv, r, _cn);
+        if (depth > 0 && Math.abs(_cn.y) < 0.7) { pos.x += _cn.x * depth; pos.z += _cn.z * depth; }
+        const dx = pos.x - player.position.x, dz = pos.z - player.position.z, dd = Math.hypot(dx, dz), R = 3.2;   // the parked ship is solid
+        if (dd < R && dd > 1e-3) { pos.x += dx / dd * (R - dd); pos.z += dz / dd * (R - dd); }
+      },
+      hazardAt(pos) { const hz = w && w.hazardAt ? w.hazardAt(pos) : null; return hz ? hz.damagePerSec || 0 : 0; }
+    };
+    ctx.astronaut.o2 = O2_MAX;
+    ctx.astronaut.enter(footEnv, p, Math.atan2(-_dv.x, -_dv.z) + Math.PI / 2);
+    state = 'foot'; input.reset(); rig.snap();
+    audio.engine(false, 0, false);
+  }
+  const _cn = new THREE.Vector3();
+  // back to the cockpit (from an interior: the space world comes back and you're still docked to the wreck)
+  function leaveFoot(silent) {
+    const a = ctx.astronaut;
+    if (!a.active) return;
+    a.leave();
+    if (interior) {
+      scene.remove(interior.group); interior.dispose(); interior = null;
+      attach(spaceWorld);
+      if (board) { if (!board.story) campaign.onExplored(board); board = null; }
+      ctx.forceCockpit = true;
+      if (!silent) showBanner('BACK ABOARD', 'Hold THRUST to fly off');
+    } else if (!silent) showBanner('BACK ABOARD', 'Hold THRUST to take off');
+    footEnv = null; state = 'play'; input.reset(); rig.snap();
+  }
+  // the USE button's meaning, re-evaluated every step
+  function updateAction() {
+    action = null;
+    if (mode !== 'campaign' || !campaign) return;
+    if (state === 'foot') {
+      const f = ctx.astronaut.focus;
+      if (f) action = { id: 'interact', label: f.verb || 'USE', target: f };
+      return;
+    }
+    if (state !== 'play' || dock || trans) return;
+    const sp = player.speed || 0;
+    if (ctx.phase === 'space') {
+      if (player.parked) return;                     // alongside a wreck: hold THRUST to fly off
+      const pt = nearestPort();
+      if (pt && pt.d < 260 && sp < 75) { action = { id: 'dock', label: 'DOCK' }; return; }
+      for (const d of ctx.derelicts.list) {
+        if (d.done || !d.boardable) continue;
+        if (d.position.distanceTo(player.position) < d.radius + 55 && sp < 45) { action = { id: 'board', label: 'BOARD', d }; return; }
+      }
+    } else if (ctx.phase === 'surface') {
+      if (player.parked) action = { id: 'exit', label: 'EXIT SHIP' };
+      else if ((player.altitude || 99) < 14 && sp < 16) action = { id: 'land', label: 'LAND' };
+    }
+  }
+  function doAction() {
+    const a = action;
+    if (!a) return;
+    audio.play('click');
+    switch (a.id) {
+      case 'dock': dockAtStation(); break;
+      case 'board': boardDerelict(a.d); break;
+      case 'land': landShip(); break;
+      case 'exit': exitShip(); break;
+      case 'interact': a.target.use(); break;
+    }
   }
 
   // ---------- transitions ----------
@@ -391,13 +580,14 @@ async function main() {
       case 'start': audio.play('click'); startRun(); break;
       case 'retry': audio.play('click'); if (mode === 'campaign') respawn(); else startRun(); break;
       case 'respawn': audio.play('click'); respawn(); break;
+      case 'use': doAction(); break;
       case 'campaign': audio.play('click'); enterCampaign(!inv.exists()); break;
       case 'newCampaign':
         audio.play('click');
         panels.confirm('Start a new campaign? Your story progress, gear and credits will be erased.', () => enterCampaign(true), { yes: 'START OVER' });
         break;
-      case 'map': if (mode === 'campaign' && (state === 'play' || state === 'paused')) { audio.play('click'); panels.openMap(); } break;
-      case 'hangar': if (mode === 'campaign' && (state === 'play' || state === 'paused')) { audio.play('click'); panels.openHangar(); } break;
+      case 'map': if (mode === 'campaign' && (state === 'play' || state === 'paused' || state === 'foot')) { audio.play('click'); panels.openMap(); } break;
+      case 'hangar': if (mode === 'campaign' && (state === 'play' || state === 'paused' || state === 'foot')) { audio.play('click'); panels.openHangar(); } break;
       case 'home': audio.play('click'); if (mode === 'campaign') inv.save(); goHome(); break;
       case 'resume': state = pausedFrom; audio.init(); input.calibrateTilt(); break;
       case 'mute': audio.toggleMute(); break;
@@ -413,7 +603,7 @@ async function main() {
   }
   function toggleCam() { settings.cameraMode = settings.cameraMode === 'chase' ? 'cockpit' : 'chase'; saveSettings(); rig.snap(); }
   function pause() {
-    if (state === 'play' || state === 'transition') { pausedFrom = state; state = 'paused'; audio.engine(false, 0, false); audio.suspend(); }
+    if (state === 'play' || state === 'transition' || state === 'foot') { pausedFrom = state; state = 'paused'; audio.engine(false, 0, false); audio.suspend(); }
   }
   window.onAppPause = pause;
   document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
@@ -428,7 +618,7 @@ async function main() {
   panels = createPanels(ctx, {
     inv, campaign: () => (mode === 'campaign' ? campaign : null),
     onOpen: onPanelOpen, onClose: onPanelClose, onTravel: travelTo,
-    isPlaying: () => state === 'play' || state === 'transition'
+    isPlaying: () => state === 'play' || state === 'transition' || state === 'foot'
   });
 
   // ================= simulation step =================
@@ -440,7 +630,13 @@ async function main() {
     if (inp.cam && (state === 'play' || state === 'transition')) toggleCam();
 
     if (state === 'play') {
+      // campaign: parked (landed / alongside a wreck) → THRUST takes off again
+      if (player.parked && !dock && !docked && inp.boost) {
+        player.parked = false; ctx.forceCockpit = false; player.throttle = 0.15;
+        if (ctx.phase === 'surface') player.velocity.y = 6;
+      }
       player.update(dt, inp, ctx);
+      if (dock) updateDock(dt);
       ctx.enemies.update(dt, ctx);
       ctx.weapons.update(dt, ctx);
       ctx.pickups.update(dt, ctx);
@@ -450,6 +646,20 @@ async function main() {
       if (ctx.world) ctx.world.update(dt, ctx);
       dir().update(dt, ctx);
       audio.engine(true, player.throttle01 != null ? player.throttle01 : 0.5, !!player.boosting);
+    } else if (state === 'foot') {
+      // the pilot walking: an interior freezes the sector outside; on a planet the world keeps living around you
+      const a = ctx.astronaut;
+      a.update(dt, inp);
+      if (inp.missile) doAction();                  // E / MISSILE = use
+      if (interior) interior.update(dt);
+      else {
+        player.update(dt, inp, ctx);
+        ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx); ctx.pickups.update(dt, ctx);
+        ctx.derelicts.update(dt);
+        if (ctx.world) ctx.world.update(dt, ctx);
+      }
+      dir().update(dt, ctx);
+      if (a.suit <= 0) { leaveFoot(true); a.suit = 25; notice('Suit failure: emergency recall to the ship', '#ff4a5a'); showBanner('EMERGENCY RECALL', 'Your suit gave out'); }
     } else if (state === 'dying') {
       ctx.enemies.update(dt, ctx); ctx.weapons.update(dt, ctx); ctx.powers.update(dt);
       ctx.derelicts.update(dt);
@@ -463,6 +673,7 @@ async function main() {
     }
     if (state !== 'paused' && state !== 'panel') fx.update(dt, ctx);
     panels.update(dt);
+    updateAction();
 
     // HUD timers
     if (banner) { banner.life -= dt; if (banner.life <= 0) banner = null; }
@@ -485,6 +696,7 @@ async function main() {
   const lockObj = { progress: 0, x: 0, y: 0 }, transObj = { alpha: 0, text: '' }, bannerObj = { text: '', sub: '', alpha: 0 };
   const upgradeObj = { offers: null }, overObj = { score: 0, best: 0, newBest: false, sector: 1, kills: 0, campaign: '' };
   const bossObj = { name: '', frac: 1 };
+  const stationMarker = { x: 0, y: 0, label: '', color: '#ffd24a', dist: 0, progress: 0, salvaging: false, onScreen: true, story: true };
   const _p = new THREE.Vector3(), _f = new THREE.Vector3(), _rel = new THREE.Vector3(), _qi = new THREE.Quaternion();
   const scr = { x: 0, y: 0, behind: false };
   function project(v, out) {
@@ -521,12 +733,38 @@ async function main() {
     S.hint = dir().hint || '';
     S.muted = audio.muted;
     S.joystick = input.joystick || null;
-    S.showControls.brake = ctx.phase === 'space'; S.showControls.jump = ctx.phase === 'surface';
+    S.showControls.brake = ctx.phase === 'space' || !!camp; S.showControls.jump = ctx.phase === 'surface';
+    S.throttleMode = !!player.throttleMode; S.throttle = player.throttle;
     if (state === 'play' || state === 'dying') { ctx.powers.hud(S, project, W, H); if (camp) ctx.derelicts.hud(S, project, W, H); else S.markers = null; }
     else { S.powers = null; S.items = null; S.markers = null; }
     const bs = camp && camp.boss && camp.boss.enemy && camp.boss.enemy.alive ? camp.boss.enemy : null;
     if (bs) { bossObj.name = bs.bossName || 'BOSS'; bossObj.frac = bs.maxHp > 0 ? bs.hp / bs.maxHp : 0; S.boss = bossObj; } else S.boss = null;
     S.campaignLabel = hasSave ? 'CONTINUE' : 'CAMPAIGN'; S.hasSave = hasSave;
+    // campaign: the USE button, on-foot status, station marker
+    S.useLabel = action && (state === 'play' || state === 'foot') ? action.label : '';
+    const astro = ctx.astronaut;
+    if (state === 'foot' && astro.active) {
+      S.focusLabel = astro.focus ? astro.focus.label : '';
+      S.suit = astro.suit; S.o2 = astro.o2 / O2_MAX;
+      if (!interior) {
+        ctx.derelicts.hud(S, project, W, H);
+        project(_v1.copy(player.position).setY(player.position.y + 3), scr);
+        shipMarker.dist = player.position.distanceTo(astro.position);
+        shipMarker.onScreen = !scr.behind && scr.x > 0 && scr.x < W && scr.y > 0 && scr.y < H;
+        shipMarker.x = clamp(scr.x, 30, W - 30); shipMarker.y = clamp(scr.y, 80, H - 90);
+        S.shipMarker = shipMarker;
+      } else { S.shipMarker = null; S.markers = null; }
+    } else S.shipMarker = null;
+    if (camp && state === 'play' && ctx.phase === 'space' && spaceWorld && spaceWorld.station && campaign.stationHere() && S.markers) {
+      const st = spaceWorld.station, dd = st.position.distanceTo(player.position);
+      project(st.position, scr);
+      if (!scr.behind || dd < 3000) {
+        stationMarker.x = clamp(scr.x, 24, W - 24); stationMarker.y = clamp(scr.y, 70, H - 90); stationMarker.dist = dd;
+        stationMarker.onScreen = !scr.behind; stationMarker.label = STATIONS[campaign.stationHere()].name;
+        stationMarker.progress = 0; stationMarker.salvaging = false;
+        S.markers.push(stationMarker);
+      }
+    }
 
     // targets, radar, aim, lock
     S.targets.length = 0; S.radar.blips.length = 0; S.lock = null;
@@ -611,6 +849,7 @@ async function main() {
     killAll() { const l = ctx.enemies.list.slice(); for (const e of l) ctx.enemies.damage(e, 1e6, e.position, 'player'); },
     // campaign test hooks
     get mode() { return mode; }, get camp() { return campaign; }, inv, panels,
+    get action() { return action; }, get interior() { return interior; },
     campaign(isNew) { enterCampaign(!!isNew); },
     travel(id) { travelTo(id); },
     warpNow(id) { if (campaign) { trans = null; buildLocation(id); state = 'play'; } },

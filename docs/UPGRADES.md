@@ -44,7 +44,7 @@ Your primary guns: damage, fire rate and bolt pattern.
 | **Rail Driver** | EPIC | +90% damage; −45% fire rate; +80% bolt speed; Pierces 2 extra targets<br>*One shot, three holes.* | loot |
 | **Stormcaller Triad** | EPIC | Triple cannons; +15% fire rate; Chain lightning: +1 target | loot |
 | **Sunlance Cannon** | LEGENDARY | +45% damage; Twin wing cannons; Burn: 35% of hit damage per second for 3 s; Bigger bolts | loot |
-| **Dragonfire Cannon** | MYTHIC | +70% damage; Twin wing cannons; +1 spread pair; Burn: 60% of hit damage per second for 3 s; Explosive bolts (7 m)<br>*Ember Fangs set in a Hollow barrel. It roars.* | Workshop |
+| **Dragonfire Cannon** | MYTHIC | +70% damage; Twin wing cannons; +1 spread pair; Burn: 60% of hit damage per second for 3 s; Explosive bolts (7 m)<br>*Ember Fangs set in a corsair gun barrel. It roars.* | Workshop |
 
 ## AMMO CORES
 
@@ -95,7 +95,7 @@ Missile payloads: blast radius, clusters, stuns and fire.
 | **Glacier Warhead** | EPIC | Missiles stun for 1.2 s; +50% blast radius | loot |
 | **Seeker Swarm Warhead** | EPIC | Cluster: 5 bomblets; −10% missile damage | loot |
 | **Nova Warhead** | LEGENDARY | +60% missile damage; +100% blast radius; Cluster: 2 bomblets | loot |
-| **Hollow Breaker** | MYTHIC | +80% missile damage; Missiles stun for 1.5 s; Cluster: 4 bomblets; +50% blast radius<br>*Built from Hollow cores, aimed at the Hollow.* | Workshop |
+| **Corsair Breaker** | MYTHIC | +80% missile damage; Missiles stun for 1.5 s; Cluster: 4 bomblets; +50% blast radius<br>*Built from pirate power cores, aimed at pirates.* | Workshop |
 
 ## SHIELD GENERATORS
 
@@ -128,7 +128,7 @@ Hull strength and damage reduction.
 | **Spiked Hull** | RARE | +20 max hull; Reflects 25% of damage taken; Boost-ram: 30 damage | loot |
 | **Nanoweave Armor** | EPIC | +40 max hull; Repairs 1.5 hull per second | loot |
 | **Bastion Plate** | EPIC | +70 max hull; +8% damage reduction; −6% turn rate | loot |
-| **Hollow Carapace** | LEGENDARY | +80 max hull; +10% damage reduction; +20% resistance to missiles and blasts | loot |
+| **Corsair Carapace** | LEGENDARY | +80 max hull; +10% damage reduction; +20% resistance to missiles and blasts | loot |
 | **Wyrmscale Plating** | MYTHIC | +120 max hull; +15% damage reduction; 50% lava / toxin resistance; Reflects 20% of damage taken<br>*Drake scales overlapped like the real thing. Lava slides right off.* | Workshop |
 
 ## ENGINES
@@ -180,7 +180,7 @@ Power for fire rate, energy and power-up duration.
 | **Antimatter Core** | EPIC | +15% damage; +12% fire rate | loot |
 | **Zero-Point Core** | EPIC | +60% power-up duration; +30% energy recharge | loot |
 | **Star Heart Reactor** | LEGENDARY | +20% fire rate; +15% damage; +30% power-up duration | loot |
-| **Crown Core** | MYTHIC | +30% fire rate; +25% damage; +50% power-up duration; +50% energy recharge<br>*Torn from the heart of the Hollow Crown.* | boss drop |
+| **Crown Core** | MYTHIC | +30% fire rate; +25% damage; +50% power-up duration; +50% energy recharge<br>*Torn from the reactor of the Iron Crown.* | boss drop |
 
 ## TARGETING COMPUTERS
 
@@ -348,7 +348,7 @@ Strange artifacts with unique powers.
 | **Ember Heart** | RARE | Damage aura: 10 per second around you | loot |
 | **Bloodstone** | RARE | Lifesteal: 4% of damage | loot |
 | **Lattice Shard Pendant** | EPIC | +40% power-up duration; +6 shield per kill | loot |
-| **Hollow Hourglass** | EPIC | +6 hull per kill; +6 shield per kill | loot |
+| **Smuggler's Hourglass** | EPIC | +6 hull per kill; +6 shield per kill | loot |
 | **Sunheart** | LEGENDARY | Damage aura: 25 per second around you; Burn: 15% of hit damage per second for 3 s | loot |
 | **Aurelion's Eye** | MYTHIC | Phoenix: revive once per world with 60% hull; +10% critical chance; Damage aura: 15 per second around you; +15% damage<br>*The Matriarch's eye still burns.* | boss drop |
 
@@ -381,7 +381,7 @@ What happens while you boost: ramming, burning wakes, shields.
 | **Hive Chitin** | Light, strong shell plates from Hive Swarmers. |
 | **Stalker Claw** | A hooked claw that cuts through hull plate. From Stalkers. |
 | **Choir Shard** | A singing crystal from the Choir sentinels beyond the Veil. |
-| **Hollow Core** | The power core of a Hollow gunship or carrier. |
+| **Corsair Power Core** | The power core of a pirate gunship or carrier. |
 | **Lattice Fragment** | A piece of the old hyperlane network. ECHO needs four. |
 
 ### Monster drops
@@ -390,8 +390,8 @@ What happens while you boost: ramming, burning wakes, shields.
 |---|---|---|
 | drone | Salvage Parts 20% | 1% |
 | fighter | Salvage Parts 35% | 3% |
-| gunship | Salvage Parts 100%, Hollow Core 20% | 12% |
-| carrier | Hollow Core 100%, Salvage Parts 100% | 100% |
+| gunship | Salvage Parts 100%, Corsair Power Core 20% | 12% |
+| carrier | Corsair Power Core 100%, Salvage Parts 100% | 100% |
 | tank | Salvage Parts 50% | 5% |
 | turret | Salvage Parts 40% | 3% |
 | generator | Salvage Parts 100% | 25% |
@@ -409,8 +409,8 @@ What happens while you boost: ramming, burning wakes, shields.
 | AURELION · GOLDEN MATRIARCH | 1× Golden Dragon Bone, 4× Drake Scale, 2× Ember Fang, **Aurelion's Eye**, Solwind Engine (60%) |
 | ELDER GOLDEN DRAKE | 3× Drake Scale, 1× Ember Fang, Golden Dragon Bone (50%), a random LEGENDARY item |
 | LEVIATHAN QUEEN | 4× Void Pearl, **Leviathan Heart** |
-| HOLLOW FOUNDRY CARRIER | 2× Hollow Core, a random LEGENDARY item |
-| THE HOLLOW CROWN | 4× Hollow Core, **Crown Core**, a random LEGENDARY item |
+| CORSAIR FOUNDRY CARRIER | 2× Corsair Power Core, a random LEGENDARY item |
+| THE IRON CROWN | 4× Corsair Power Core, **Crown Core**, a random LEGENDARY item |
 
 ## Workshop recipes
 
@@ -432,7 +432,7 @@ Brann's Workshop (HANGAR → WORKSHOP) forges these from materials and credits:
 | **Choir Prism Barrier** (MYTHIC) | 6× Choir Shard, 30× Salvage Parts, 3,000 credits |
 | **Choir Resonator** (MYTHIC) | 8× Choir Shard, 3,500 credits |
 | **Veilstep Module** (MYTHIC) | 2× Void Pearl, 4× Choir Shard, 3,000 credits |
-| **Hollow Breaker** (MYTHIC) | 4× Hollow Core, 30× Salvage Parts, 2,500 credits |
+| **Corsair Breaker** (MYTHIC) | 4× Corsair Power Core, 30× Salvage Parts, 2,500 credits |
 | Fabricate: random RARE | 40× Salvage Parts, 600 credits |
-| Fabricate: random EPIC | 80× Salvage Parts, 1× Hollow Core, 1,500 credits |
-| Fabricate: random LEGENDARY | 150× Salvage Parts, 2× Hollow Core, 4,000 credits |
+| Fabricate: random EPIC | 80× Salvage Parts, 1× Corsair Power Core, 1,500 credits |
+| Fabricate: random LEGENDARY | 150× Salvage Parts, 2× Corsair Power Core, 4,000 credits |

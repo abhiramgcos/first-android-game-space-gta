@@ -8,6 +8,7 @@ import { CATEGORIES, CAT, ITEM, ITEMS, TIERS, MATERIALS, MAT, RECIPES, describeM
 import { MISSIONS, CHAPTERS, SPEAKERS } from '../game/story.js';
 import { ENVIRONMENTS } from '../world/environments.js';
 import { KEEP } from '../game/inventory.js';
+import { GOODS, GOOD, STATIONS, sellPrice, buyPrice, MAT_PRICE, SHIP_UPGRADES, upgradeCost, itemPrice, itemSellPrice } from '../game/trade.js';
 
 const CSS = `
 #od-ui{position:fixed;inset:0;z-index:5;pointer-events:none;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#eaf6ff;
@@ -95,7 +96,7 @@ const CSS = `
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const hex6 = n => '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
 const MON = { drake: 'Ember Drakes', leviathan: 'Void Leviathans', swarmer: 'Hive Swarms', stalker: 'Stalkers', sentinel: 'Choir Sentinels' };
-const HOL = ['', 'Hollow scouts', 'Hollow patrols', 'Hollow squadrons', 'Hollow heavies', 'Hollow fleet'];
+const HOL = ['', 'Pirate scouts', 'Pirate patrols', 'Pirate squadrons', 'Pirate gunships', 'Corsair fleet'];
 
 export function createPanels(ctx, opts) {
   const inv = opts.inv;
@@ -145,6 +146,7 @@ export function createPanels(ctx, opts) {
     t.className = 'od-toast'; t.style.setProperty('--c', e.color || '#fff');
     if (e.kind === 'item') t.innerHTML = '<div class="k">' + (e.crafted ? 'FORGED' : e.isNew ? 'NEW ' + esc(e.tier) : esc(e.tier)) + '</div><div class="n">' + esc(e.name) +
       '</div><div class="s">' + esc(e.cat) + (e.isNew ? ' · open the HANGAR' : ' · duplicate') + '</div>';
+    else if (e.kind === 'good') t.innerHTML = '<div class="k">CARGO</div><div class="n">+' + e.n + ' ' + esc(e.name) + '</div><div class="s">hold ' + e.used + ' / ' + e.cap + ' · sell at a trading station</div>';
     else t.innerHTML = '<div class="k">MATERIAL</div><div class="n">+' + e.n + ' ' + esc(e.name) + '</div><div class="s">in the hold: ' + e.total + '</div>';
     toasts.appendChild(t);
     while (toasts.children.length > 4) toasts.removeChild(toasts.firstChild);
@@ -162,15 +164,17 @@ export function createPanels(ctx, opts) {
   }
   function closeAll() {
     if (!ov) return;
+    const was = kind === 'confirm' && confirmPrev ? confirmPrev : kind;
     ov.remove(); ov = null; kind = '';
     if (modalQueue.length) { const m = modalQueue.shift(); m(); return; }
-    if (opts.onClose) opts.onClose();
+    if (opts.onClose) opts.onClose(was);
   }
-  function head(title, tabs, active) {
+  function head(title, tabs, active, tabAct, closeLabel) {
     const s = camp() ? camp().state : inv.state;
     return '<div class="od-head"><div class="od-title">' + title + '</div><div class="od-tabs">' +
-      (tabs || []).map(([id, label]) => '<button class="od-tab' + (id === active ? ' on' : '') + '" data-act="tab" data-v="' + id + '">' + label + '</button>').join('') +
-      '</div><div class="od-cr">◆ ' + Math.round(s.credits).toLocaleString('en-US') + '</div><button class="od-x" data-act="close">✕</button></div>';
+      (tabs || []).map(([id, label]) => '<button class="od-tab' + (id === active ? ' on' : '') + '" data-act="' + (tabAct || 'tab') + '" data-v="' + id + '">' + label + '</button>').join('') +
+      '</div><div class="od-cr">◆ ' + Math.round(s.credits).toLocaleString('en-US') + '</div>' +
+      (closeLabel ? '<button class="od-btn" data-act="close">' + closeLabel + '</button>' : '<button class="od-x" data-act="close">✕</button>') + '</div>';
   }
   function onClick(ev) {
     const b = ev.target.closest('[data-act]');
@@ -178,7 +182,9 @@ export function createPanels(ctx, opts) {
     const act = b.dataset.act, v = b.dataset.v;
     if (ctx.audio && ctx.audio.play) ctx.audio.play('click');
     switch (act) {
-      case 'close': closeAll(); break;
+      case 'close':
+        if (kind === 'hangar' && stHangar) { stHangar = false; kind = 'station'; renderStation(); break; }   // back to the station
+        closeAll(); break;
       case 'tab': tab = v; renderHangar(); break;
       case 'slot': selCat = v; inv.state.fresh = inv.state.fresh || {}; renderHangar(); break;
       case 'equip': camp().equip(v); renderHangar(); break;
@@ -200,7 +206,76 @@ export function createPanels(ctx, opts) {
         break;
       }
       case 'brief': closeAll(); break;
+      // ---- station ----
+      case 'stab': stTab = v; renderStation(); break;
+      case 'buyg': camp().buyGood(stId, v, +b.dataset.n || 1); renderStation(); break;
+      case 'sellg': camp().sellGood(stId, v, +b.dataset.n || 1); renderStation(); break;
+      case 'sellm': camp().sellMat(v, +b.dataset.n || 1); renderStation(); break;
+      case 'buyi': camp().buyItem(stId, v); renderStation(); break;
+      case 'selli': camp().sellItem(v); renderStation(); break;
+      case 'upg': camp().buyUpgrade(v); renderStation(); break;
+      case 'repair': camp().repair(); renderStation(); break;
+      case 'tohangar': stHangar = true; tab = 'loadout'; kind = 'hangar'; renderHangar(); break;
     }
+  }
+
+  // ================= trading station (docked) =================
+  let stId = null, stTab = 'trade', stHangar = false;
+  function openStation(id) { stId = id; stTab = 'trade'; stHangar = false; openOverlay('station', ''); renderStation(); }
+  function priceTag(p) { return '<b style="color:#ffd25a">' + p.toLocaleString('en-US') + '</b>'; }
+  function renderStation() {
+    if (!ov || kind !== 'station') return;
+    const C = camp(), S = inv.state, st = STATIONS[stId];
+    const tabs = [['trade', 'TRADE'], ['outfit', 'OUTFITTER'], ['yard', 'SHIPYARD']];
+    let left = '', right = '';
+    if (stTab === 'trade') {
+      left = '<div class="od-h2">' + esc(st.name) + '</div><p class="od-p">' + esc(st.owner) + '. Sell what you found in wrecks and caches; buy cheap here, sell where it\'s wanted.</p>' +
+        '<p class="od-p">Cargo hold: <b>' + inv.cargoUsed() + ' / ' + inv.cargoCap() + '</b> (bigger hold: SHIPYARD → Cargo Bay)</p>' +
+        '<div class="od-h2" style="font-size:11px">SELL MATERIALS</div>' +
+        (MATERIALS.filter(m => inv.mat(m.id) > 0 && MAT_PRICE[m.id]).map(m => '<div class="od-card" style="--c:' + m.color + '"><div class="t"><div><div class="nm">' + esc(m.name) +
+          ' ×' + inv.mat(m.id) + '</div><div class="sub">' + MAT_PRICE[m.id] + ' each</div></div><div class="act" style="margin:0">' +
+          '<button class="od-btn alt" data-act="sellm" data-v="' + m.id + '" data-n="1">SELL 1</button>' +
+          '<button class="od-btn alt" data-act="sellm" data-v="' + m.id + '" data-n="999">ALL</button></div></div></div>').join('') || '<p class="od-p">No materials.</p>') +
+        '<p class="od-p" style="font-size:11px">Keep the rare ones: the Workshop needs them for mythic gear.</p>';
+      right = GOODS.map(g => {
+        const sp = sellPrice(stId, g.id), bp = buyPrice(stId, g.id), have = inv.good(g.id), dem = (st.demand && st.demand[g.id]) || 1;
+        const tag = dem > 1.05 ? '<span class="od-tag" style="background:#6dff9a;color:#000">WANTED</span>' : dem < 0.95 ? '<span class="od-tag" style="background:#58b6ff;color:#000">CHEAP</span>' : '';
+        return '<div class="od-card" style="--c:' + g.color + '"><div class="t"><div><div class="nm">' + esc(g.name) + ' ' + tag + '</div><div class="sub">' +
+          (sp ? 'SELL ' + sp + ' · BUY ' + bp : 'NOT TRADED HERE') + ' · YOU HAVE ' + have + '</div></div><div class="act" style="margin:0">' +
+          (sp && have ? '<button class="od-btn" data-act="sellg" data-v="' + g.id + '" data-n="999">SELL ALL</button>' : '') +
+          (bp ? '<button class="od-btn alt" data-act="buyg" data-v="' + g.id + '" data-n="1">BUY 1</button>' : '') + '</div></div>' +
+          '<div class="fl" style="font-style:normal">' + esc(g.desc) + '</div></div>';
+      }).join('');
+    } else if (stTab === 'outfit') {
+      const stock = C.stationStock(stId);
+      left = '<div class="od-h2">OUTFITTER</div><p class="od-p">New stock every visit. Better gear further out: the stock follows the danger of this system.</p>' +
+        '<div class="od-h2" style="font-size:11px">SELL YOUR SPARE GEAR</div>' +
+        (Object.keys(S.items).filter(id => ITEM[id] && (!inv.isEquipped(id) || S.items[id] > 1) && !(KEEP[id] && S.items[id] <= 1)).map(id => {
+          const it = ITEM[id];
+          return '<div class="od-card" style="--c:' + TIERS[it.tier].color + '"><div class="t"><div><div class="nm">' + esc(it.name) + (S.items[id] > 1 ? ' ×' + S.items[id] : '') +
+            '</div><div class="sub">' + TIERS[it.tier].name + ' · ' + esc(CAT[it.cat].name) + '</div></div><button class="od-btn alt" data-act="selli" data-v="' + id + '">SELL ' + itemSellPrice(it) + '</button></div></div>';
+        }).join('') || '<p class="od-p">Nothing spare to sell.</p>');
+      right = stock.map(id => {
+        const it = ITEM[id], p = itemPrice(it);
+        return itemCard(id).replace(/<\/div>$/, '') + '<div class="act" style="display:flex;gap:6px;margin-top:6px;align-items:center"><button class="od-btn' + (S.credits >= p ? '' : ' dis') +
+          '" data-act="buyi" data-v="' + id + '">BUY ' + p.toLocaleString('en-US') + '</button>' + (inv.has(id) ? '<span class="od-tag">OWNED ×' + inv.count(id) + '</span>' : '') + '</div></div>';
+      }).join('');
+    } else {
+      const rc = C.repairCost(), p = ctx.player;
+      left = '<div class="od-h2">SHIPYARD</div><p class="od-p">Repairs, and permanent upgrades to the ship itself. They stack with your fitted gear.</p>' +
+        '<div class="od-card" style="--c:#6dff9a"><div class="nm">REPAIR & RESTOCK</div><div class="sub">HULL ' + Math.round(p.hull) + '/' + Math.round(p.maxHull) +
+        ' · MISSILES ' + p.missiles + '/' + p.maxMissiles + '</div><div class="act"><button class="od-btn' + (rc > 0 && S.credits >= rc ? '' : ' dis') + '" data-act="repair">' +
+        (rc > 0 ? 'REPAIR ' + rc.toLocaleString('en-US') : 'ALL GOOD') + '</button></div></div>' +
+        '<p class="od-p">Gear is fitted in your HANGAR.</p><button class="od-btn alt" data-act="tohangar">OPEN HANGAR</button>';
+      right = SHIP_UPGRADES.map(u => {
+        const lv = S.ship[u.id] | 0, maxed = lv >= u.max, c = maxed ? 0 : upgradeCost(u, lv);
+        return '<div class="od-card" style="--c:#5fe3ff"><div class="t"><div><div class="nm">' + esc(u.name) + '</div><div class="sub">LEVEL ' + lv + ' / ' + u.max + ' · ' + esc(u.unit) +
+          ' PER LEVEL</div></div>' + (maxed ? '<span class="od-tag">MAX</span>' : '<button class="od-btn' + (S.credits >= c ? '' : ' dis') + '" data-act="upg" data-v="' + u.id + '">' + c.toLocaleString('en-US') + '</button>') +
+          '</div><div style="display:flex;gap:4px;margin-top:6px">' + Array.from({ length: u.max }, (_, i) => '<span style="flex:1;height:5px;border-radius:3px;background:' + (i < lv ? '#5fe3ff' : 'rgba(255,255,255,.12)') + '"></span>').join('') + '</div></div>';
+      }).join('');
+    }
+    ov.innerHTML = '<div class="od-panel">' + head('DOCKED · <span>' + esc(st.name) + '</span>', tabs, stTab, 'stab', 'UNDOCK') +
+      '<div class="od-body"><div class="od-col od-l">' + left + '</div><div class="od-col od-r">' + right + '</div></div></div>';
   }
 
   // ================= galaxy map =================
@@ -318,7 +393,7 @@ export function createPanels(ctx, opts) {
         (owned.length ? owned.map(id => itemCard(id, { buttons: true })).join('') : '<p class="od-p">Nothing here yet. Salvage derelicts and hunt monsters to find ' + esc(c.name.toLowerCase()) + '.</p>');
       for (const id of owned) delete S.fresh[id];
     } else if (tab === 'workshop') {
-      left = '<div class="od-h2">BRANN\'S WORKSHOP</div><p class="od-p">Brann forges mythic gear from monster parts, Hollow cores and salvage, and ships it to you wherever you are. ' +
+      left = '<div class="od-h2">BRANN\'S WORKSHOP</div><p class="od-p">Brann forges mythic gear from monster parts, pirate power cores and salvage, and ships it to you wherever you are. ' +
         'Materials drop from monsters (Drake Scales, Void Pearls, Choir Shards…) and derelicts.</p>' + matList(true);
       right = RECIPES.map(r => {
         const it = r.item && ITEM[r.item], can = inv.canCraft(r.id);
@@ -332,7 +407,12 @@ export function createPanels(ctx, opts) {
     } else if (tab === 'cargo') {
       left = '<div class="od-h2">CARGO HOLD</div><p class="od-p">Credits: <b style="color:#ffd25a">' + Math.round(S.credits).toLocaleString('en-US') + '</b>. ' +
         'Scrap spare gear in the LOADOUT tab for credits and salvage parts.</p>' + statsBlock();
-      right = '<div class="od-mats">' + MATERIALS.map(m => '<div class="od-card" style="--c:' + m.color + ';margin:0"><div class="nm">' + esc(m.name) +
+      const goods = GOODS.filter(g => inv.good(g.id) > 0);
+      right = '<div class="od-h2">TRADE GOODS · ' + inv.cargoUsed() + ' / ' + inv.cargoCap() + '</div>' +
+        (goods.length ? '<div class="od-mats" style="margin-bottom:10px">' + goods.map(g => '<div class="od-card" style="--c:' + g.color + ';margin:0"><div class="nm">' + esc(g.name) +
+          ' <span class="od-tag">×' + inv.good(g.id) + '</span></div><div class="fl" style="font-style:normal">' + esc(g.desc) + '</div></div>').join('') + '</div>'
+          : '<p class="od-p">No cargo. Wrecks, planet caches and pirates carry goods you can sell at trading stations.</p>') +
+        '<div class="od-h2">MATERIALS</div><div class="od-mats">' + MATERIALS.map(m => '<div class="od-card" style="--c:' + m.color + ';margin:0"><div class="nm">' + esc(m.name) +
         ' <span class="od-tag">×' + inv.mat(m.id) + '</span></div><div class="fl" style="font-style:normal">' + esc(m.desc) + '</div></div>').join('') + '</div>';
     } else {
       const C = camp(), m = C.mission;
@@ -343,7 +423,7 @@ export function createPanels(ctx, opts) {
           m.steps.map((s, i) => '<div class="od-step' + (i < S.step ? ' done' : i === S.step ? ' cur' : '') + '">' + (i < S.step ? '✓ ' : i === S.step ? '▸ ' : '· ') + esc(s.text) +
             (i === S.step && s.count > 1 ? ' (' + S.prog + '/' + s.count + ')' : '') + '</div>').join('') +
           '<div class="sub" style="margin-top:6px">REWARD: ' + esc(C.rewardsText(m) || '—') + '</div></div>';
-      } else left = '<div class="od-h2" style="color:#ffd25a">THE REACH IS ONE AGAIN</div><p class="od-p">The story is complete. Every world still has derelicts, monsters and Hollow stragglers: keep hunting for the rarest gear.</p>';
+      } else left = '<div class="od-h2" style="color:#ffd25a">THE REACH IS ONE AGAIN</div><p class="od-p">The story is complete. Every world still has derelicts, monsters and pirate stragglers: keep hunting for the rarest gear.</p>';
       right = '<div class="od-h2">MISSIONS</div>' + MISSIONS.map(x => {
         const done = !!S.done[x.id], now = m && x.id === m.id;
         if (!done && !now) return '<div class="od-step">· ' + (x.chapter <= (m ? m.chapter : 6) ? esc(x.title) : '???') + '</div>';
@@ -409,7 +489,7 @@ export function createPanels(ctx, opts) {
   let refreshT = 0;
 
   return {
-    openMap, openHangar, closeAll, confirm, briefing,
+    openMap, openHangar, openStation, closeAll, confirm, briefing,
     isOpen: () => !!ov, get kind() { return kind; },
     update(dt) {
       updateComms(dt);

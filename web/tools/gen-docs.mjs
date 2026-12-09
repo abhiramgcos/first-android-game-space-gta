@@ -26,8 +26,8 @@ for (const s of SYSTEMS) {
   for (const id of s.locations) {
     const l = LOC[id];
     const type = l.kind === 'belt' ? 'asteroid belt' : `${l.title} (${l.env}${l.variant && l.variant.hue ? ', recoloured' : ''})`;
-    const orbit = `Hollow: ${hollow(l.orbit.hollow)}; ${mons(l.orbit.monsters)}`;
-    const surf = l.kind === 'belt' ? '—' : `Hollow: ${hollow(l.surface.hollow)}${l.surface.outpost ? `, outpost (${l.surface.outpost} generators)` : ''}; ${mons(l.surface.monsters)}`;
+    const orbit = `Pirates: ${hollow(l.orbit.hollow)}; ${mons(l.orbit.monsters)}`;
+    const surf = l.kind === 'belt' ? '—' : `Pirates: ${hollow(l.surface.hollow)}${l.surface.outpost ? `, outpost (${l.surface.outpost} generators)` : ''}; ${mons(l.surface.monsters)}`;
     const der = l.kind === 'belt' ? `${l.orbit.derelicts}` : `${l.orbit.derelicts} + ${l.surface.derelicts} on the ground`;
     g += `| **${l.name}**<br>${l.desc} | ${type} | ${stars(l.danger)} | ${orbit} | ${surf} | ${der} |\n`;
   }

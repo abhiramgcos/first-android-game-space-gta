@@ -1745,7 +1745,7 @@ export function createEnemies(ctx) {
     PP = pl && pl.position ? pl.position : V_ORIGIN;
     PV = pl && pl.velocity ? pl.velocity : V_ZERO;
     plR = pl && pl.radius ? pl.radius : 2.6;
-    plOK = !!pl && pl.alive !== false && cx.phase !== 'transition';
+    plOK = !!pl && pl.alive !== false && cx.phase !== 'transition' && !pl.parked;   // docked / landed / on foot: left alone
     if (surface && plOK) { const g = groundAt(PP.x, PP.z); plAlt = g > -Infinity ? PP.y - g : 50; }
     const fx = cx.fx;
     for (let i = list.length - 1; i >= 0; i--) {

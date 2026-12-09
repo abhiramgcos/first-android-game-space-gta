@@ -7,8 +7,8 @@
 // Belt    { id, kind: 'belt', sys, name, desc, danger, tint, orbit: {...} }
 //   env      base environment preset (world/environments.js); variant recolours it (hue shift in degrees, saturation and
 //            lightness multipliers) so every planet looks different even when two share a terrain type.
-//   hollow   size of the Hollow presence (patrol squads in orbit, outpost guards on the surface), 0..5
-//   outpost  shield generators of a Hollow outpost on the surface (0 = none); destroying them pays out
+//   hollow   size of the pirate (Red Corsair) presence (patrol squads in orbit, outpost guards on the surface), 0..5
+//   outpost  shield generators of a pirate outpost on the surface (0 = none); destroying them pays out
 //   monsters [[enemy type, count]]: drake, leviathan, swarmer, stalker, sentinel (entities/enemies.js)
 //   derelicts abandoned ships to salvage (entities/derelicts.js); regenerated on every visit
 
@@ -18,13 +18,13 @@ export const SYSTEMS = [
   { id: 'tidewell', name: 'TIDEWELL', star: 'blue', rgb: [0.62, 0.76, 1.0], chapter: 2, veil: false, map: [0.28, 0.3],
     desc: 'Ocean worlds under a hard blue star. The Lantern Guild keeps the free colonies alive here, barely.' },
   { id: 'drakon', name: "DRAKON'S REACH", star: 'red giant', rgb: [1.0, 0.42, 0.26], chapter: 3, veil: false, map: [0.44, 0.7],
-    desc: 'A swollen red giant and its molten worlds. The Aurum Drakes nest on L4332. The Hollow hunts them for their golden bones.' },
+    desc: 'A swollen red giant and its molten worlds. The Aurum Drakes nest on L4332. Corsair poachers hunt them for their golden bones.' },
   { id: 'glasswind', name: 'GLASSWIND', star: 'white', rgb: [1.0, 0.97, 0.93], chapter: 4, veil: true, map: [0.62, 0.34],
     desc: 'Beyond the Veil. Crystal worlds that sing, guarded by the Choir, and the ruins of the Lattice Assembly.' },
-  { id: 'hollow', name: 'HOLLOW EXPANSE', star: 'dying orange', rgb: [1.0, 0.55, 0.3], chapter: 5, veil: true, map: [0.78, 0.66],
-    desc: 'The heart of the machine fleet. Forge worlds, shipyards and things the Hollow bred in the dark.' },
+  { id: 'hollow', name: 'CORSAIR EXPANSE', star: 'dying orange', rgb: [1.0, 0.55, 0.3], chapter: 5, veil: true, map: [0.78, 0.66],
+    desc: 'Pirate country. Fortress worlds, shipyards built from stolen hulls, and the beasts the Corsairs keep.' },
   { id: 'cradle', name: 'THE CRADLE', star: 'blue-white', rgb: [0.8, 0.9, 1.0], chapter: 6, veil: true, map: [0.9, 0.28],
-    desc: 'Where the Lattice began. The Hollow Crown waits here, at the centre of everything it broke.' }
+    desc: 'Where the Lattice began. The Corsair King\'s flagship, the Iron Crown, waits here.' }
 ];
 
 const P = (id, sys, name, title, env, variant, danger, desc, orbit, surface, extra) =>
@@ -40,7 +40,7 @@ export const LOCATIONS = [
     'Red dunes, mesas and a stubborn mining colony. Brann\'s Workshop is here.',
     O(1, [], 4), SF(0, 0, [['stalker', 2]], 3), { home: true }),
   P('rustmoor', 'cinder', 'RUSTMOOR', 'Scrap wastes', 'desert', { hue: -14, sat: 1.15, light: 0.9 }, 1,
-    'Rust-coloured wastes full of war scrap. Hollow scouts strip the wrecks for parts.',
+    'Rust-coloured wastes full of war scrap. Pirate scavengers strip the wrecks for parts.',
     O(2, [], 4), SF(1, 3, [['stalker', 2]], 4), { gravity: 10 }),
   P('pells_rest', 'cinder', "PELL'S REST", 'Fishing colony', 'ocean', { hue: 12, sat: 1, light: 1.05 }, 1,
     'Warm shallow seas and island villages. Something large has been taking the fishing boats.',
@@ -74,7 +74,7 @@ export const LOCATIONS = [
     'A molten world under the red giant. The Aurum Drakes nest in its volcanoes, and their Golden Matriarch rules the lava fields.',
     O(1, [['drake', 3]], 4), SF(1, 3, [['drake', 4]], 3), { gravity: 12, dragons: true }),
   P('scorchmere', 'drakon', 'SCORCHMERE', 'Drake hatcheries', 'lava', { hue: -12, sat: 1, light: 0.9 }, 3,
-    'Deep red lava seas where young drakes hatch. Hollow hunters work the edges.',
+    'Deep red lava seas where young drakes hatch. Corsair poachers work the edges.',
     O(2, [['drake', 2]], 4), SF(1, 3, [['drake', 3], ['stalker', 2]], 3)),
   P('ashveil', 'drakon', 'ASHVEIL', 'Ash deserts', 'desert', { hue: -22, sat: 0.35, light: 0.75 }, 3,
     'Grey dunes buried under centuries of volcanic ash. Stalkers hide in the drifts.',
@@ -103,15 +103,15 @@ export const LOCATIONS = [
     'Crystal asteroids ring like bells as they collide. An intact Lattice relay hides inside.',
     O(1, [['sentinel', 3]], 9)),
 
-  // ---------------- 5 · HOLLOW EXPANSE ----------------
-  P('forge_omega', 'hollow', 'FORGE OMEGA', 'Hollow forge world', 'lava', { hue: 180, sat: 1, light: 1 }, 5,
-    'Cold cyan fire and endless factories. The Hollow builds its armies here.',
+  // ---------------- 5 · CORSAIR EXPANSE ----------------
+  P('forge_omega', 'hollow', 'FORGE OMEGA', 'Pirate fortress', 'lava', { hue: 180, sat: 1, light: 1 }, 5,
+    'Cold cyan fire and endless factories. The Corsairs refit their fleet here.',
     O(4, [], 4), SF(2, 4, [], 3)),
   P('ironreach', 'hollow', 'IRONREACH', 'Steel deserts', 'desert', { hue: 190, sat: 0.5, light: 0.9 }, 5,
-    'Blue-grey dunes stripped for metal. Hollow tank columns patrol the plains.',
+    'Blue-grey dunes stripped for metal. Pirate tank columns patrol the plains.',
     O(2, [], 4), SF(3, 4, [['stalker', 3]], 3)),
   P('dreadmoor', 'hollow', 'DREADMOOR', 'Bio-labs', 'jungle', { hue: 170, sat: 1.1, light: 0.9 }, 6,
-    'Purple toxic jungle around the Hollow\'s breeding labs. The swarms here were made, not born.',
+    'Purple toxic jungle around the Corsairs\' smuggling dens. The swarms here are their guard dogs.',
     O(2, [['swarmer', 4]], 4), SF(1, 3, [['swarmer', 12], ['stalker', 2]], 3)),
   P('null_basin', 'hollow', 'NULL BASIN', 'Dead sea', 'ocean', { hue: -80, sat: 0.9, light: 0.6 }, 6,
     'A dark green sea where corrupted leviathans circle.',
@@ -128,13 +128,13 @@ export const LOCATIONS = [
     'A world of living gold where the Aurum Drakes were born. Their elders still circle it.',
     O(1, [['drake', 4]], 4), SF(0, 0, [['drake', 4], ['sentinel', 3]], 4), { dragons: true }),
   P('requiem', 'cradle', 'REQUIEM', 'Rose ice', 'ice', { hue: 130, sat: 1, light: 1 }, 6,
-    'Pink glaciers over the Hollow Crown\'s fortress.',
+    'Pink glaciers over the Corsair King\'s hidden fortress.',
     O(3, [], 4), SF(2, 4, [['stalker', 4], ['sentinel', 2]], 3)),
   P('zenith', 'cradle', 'ZENITH', 'Lattice spire', 'desert', { hue: 70, sat: 0.8, light: 1 }, 6,
     'Lime dunes and the broken spire of the first hyperlane.',
     O(2, [], 4), SF(2, 4, [['stalker', 4]], 4)),
   B('crown_halo', 'cradle', 'THE CROWN HALO', 6, 0.6,
-    'A halo of wreckage around the Hollow Crown\'s throne.',
+    'A halo of wreckage around the Iron Crown\'s anchorage.',
     O(5, [['sentinel', 2]], 8))
 ];
 

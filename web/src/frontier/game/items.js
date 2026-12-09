@@ -62,7 +62,7 @@ const DATA = {
     ['c_rail', 'Rail Driver', 4, { dmg: 0.9, rof: -0.45, bspd: 0.8, pierce: 2, color: 'rail' }, 'loot', null, 'One shot, three holes.'],
     ['c_storm', 'Stormcaller Triad', 4, { twin: 2, rof: 0.15, chain: 1, chainPct: 0.35, color: 'ion' }],
     ['c_sunlance', 'Sunlance Cannon', 5, { dmg: 0.45, twin: 1, burn: 0.35, bsize: 0.3, color: 'fire' }],
-    ['c_dragonfire', 'Dragonfire Cannon', 6, { dmg: 0.7, twin: 1, spread: 1, burn: 0.6, splash: 7, splashPct: 0.5, color: 'dragon' }, 'craft', null, 'Ember Fangs set in a Hollow barrel. It roars.']
+    ['c_dragonfire', 'Dragonfire Cannon', 6, { dmg: 0.7, twin: 1, spread: 1, burn: 0.6, splash: 7, splashPct: 0.5, color: 'dragon' }, 'craft', null, 'Ember Fangs set in a corsair gun barrel. It roars.']
   ],
   ammo: [
     ['a_kinetic', 'Hardened Slugs', 1, { dmg: 0.08 }],
@@ -98,7 +98,7 @@ const DATA = {
     ['w_glacier', 'Glacier Warhead', 4, { misstun: 1.2, missplash: 0.5 }],
     ['w_seeker', 'Seeker Swarm Warhead', 4, { cluster: 5, misdmg: -0.1 }],
     ['w_nova', 'Nova Warhead', 5, { misdmg: 0.6, missplash: 1.0, cluster: 2 }],
-    ['w_hollowbreaker', 'Hollow Breaker', 6, { misdmg: 0.8, misstun: 1.5, cluster: 4, missplash: 0.5 }, 'craft', null, 'Built from Hollow cores, aimed at the Hollow.']
+    ['w_hollowbreaker', 'Corsair Breaker', 6, { misdmg: 0.8, misstun: 1.5, cluster: 4, missplash: 0.5 }, 'craft', null, 'Built from pirate power cores, aimed at pirates.']
   ],
   shield: [
     ['s_deflector', 'Deflector Mk I', 1, { shield: 15 }],
@@ -121,7 +121,7 @@ const DATA = {
     ['ar_spiked', 'Spiked Hull', 3, { hull: 20, thorns: 0.25, ram: 30 }],
     ['ar_nanoweave', 'Nanoweave Armor', 4, { hull: 40, regen: 1.5 }],
     ['ar_bastion', 'Bastion Plate', 4, { hull: 70, armor: 0.08, turn: -0.06 }],
-    ['ar_carapace', 'Hollow Carapace', 5, { hull: 80, armor: 0.1, mres: 0.2 }],
+    ['ar_carapace', 'Corsair Carapace', 5, { hull: 80, armor: 0.1, mres: 0.2 }],
     ['ar_wyrmscale', 'Wyrmscale Plating', 6, { hull: 120, armor: 0.15, hazard: 0.5, thorns: 0.2 }, 'craft', null, 'Drake scales overlapped like the real thing. Lava slides right off.']
   ],
   engine: [
@@ -159,7 +159,7 @@ const DATA = {
     ['re_antimatter', 'Antimatter Core', 4, { dmg: 0.15, rof: 0.12 }],
     ['re_zeropoint', 'Zero-Point Core', 4, { pwdur: 0.6, eregen: 0.3 }],
     ['re_starheart', 'Star Heart Reactor', 5, { rof: 0.2, dmg: 0.15, pwdur: 0.3 }],
-    ['re_crown', 'Crown Core', 6, { rof: 0.3, dmg: 0.25, pwdur: 0.5, eregen: 0.5 }, 'boss', 'crown', 'Torn from the heart of the Hollow Crown.']
+    ['re_crown', 'Crown Core', 6, { rof: 0.3, dmg: 0.25, pwdur: 0.5, eregen: 0.5 }, 'boss', 'crown', 'Torn from the reactor of the Iron Crown.']
   ],
   targeting: [
     ['t_firecontrol', 'Fire Control Mk I', 1, { lock: 0.15 }],
@@ -277,7 +277,7 @@ const DATA = {
     ['rl_ember', 'Ember Heart', 3, { aura: 10 }],
     ['rl_bloodstone', 'Bloodstone', 3, { leech: 0.04 }],
     ['rl_pendant', 'Lattice Shard Pendant', 4, { pwdur: 0.4, killShield: 6 }],
-    ['rl_hourglass', 'Hollow Hourglass', 4, { killHeal: 6, killShield: 6 }],
+    ['rl_hourglass', 'Smuggler\'s Hourglass', 4, { killHeal: 6, killShield: 6 }],
     ['rl_sunheart', 'Sunheart', 5, { aura: 25, burn: 0.15 }],
     ['rl_aurelion', "Aurelion's Eye", 6, { phoenix: 0.6, crit: 0.1, aura: 15, dmg: 0.15 }, 'boss', 'goldDrake', 'The Matriarch\'s eye still burns.']
   ],
@@ -315,7 +315,7 @@ export const MATERIALS = [
   { id: 'hiveChitin', name: 'Hive Chitin', color: '#9dff6a', desc: 'Light, strong shell plates from Hive Swarmers.' },
   { id: 'stalkerClaw', name: 'Stalker Claw', color: '#e0e0c0', desc: 'A hooked claw that cuts through hull plate. From Stalkers.' },
   { id: 'choirShard', name: 'Choir Shard', color: '#a0f0ff', desc: 'A singing crystal from the Choir sentinels beyond the Veil.' },
-  { id: 'hollowCore', name: 'Hollow Core', color: '#ff4a5a', desc: 'The power core of a Hollow gunship or carrier.' },
+  { id: 'hollowCore', name: 'Corsair Power Core', color: '#ff4a5a', desc: 'The power core of a pirate gunship or carrier.' },
   { id: 'latticeFragment', name: 'Lattice Fragment', color: '#5fe3ff', desc: 'A piece of the old hyperlane network. ECHO needs four.' }
 ];
 export const MAT = {};

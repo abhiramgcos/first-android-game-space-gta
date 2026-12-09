@@ -366,10 +366,10 @@ export function createSpaceWorld(ctx, plan) {
 
   // ============ landmark: station or cruiser wreck + debris field ============
   const propMat = makePropMaterial({ roughness: 0.55, metalness: 0.42 }); mats.push(propMat);
-  let landmarkPos = null, ring = null, landmarkKind = 'station';
+  let landmarkPos = null, ring = null, landmarkKind = 'station', stationInfo = null;
   const staticRef = { kind: 'structure', destructible: false, alive: true };
   {
-    const isStation = ((plan.index || 0) + (seed & 1)) % 2 === 0;
+    const isStation = plan.station != null ? !!plan.station : ((plan.index || 0) + (seed & 1)) % 2 === 0;   // campaign: trading posts
     landmarkKind = isStation ? 'station' : 'wreck';
     let pos = null;
     for (let t = 0; t < 30 && !pos; t++) {
@@ -381,6 +381,11 @@ export function createSpaceWorld(ctx, plan) {
     }
     landmarkPos = pos || rot(new THREE.Vector3(650, 220, -900));
     const lq = new THREE.Quaternion().setFromEuler(new THREE.Euler((R() - 0.5) * 0.7, R() * TAU, (R() - 0.5) * 0.7));
+    if (isStation) {          // docking ports: just outside the glowing ends of the two docking arms (local x ±59.8, y −40)
+      const port = sx => new THREE.Vector3(sx * 74, -40, 0).applyQuaternion(lq).add(landmarkPos);
+      const face = sx => new THREE.Vector3(-sx, 0, 0).applyQuaternion(lq);
+      stationInfo = { position: landmarkPos, quaternion: lq, ports: [port(1), port(-1)], faces: [face(1), face(-1)] };
+    }
     const tmpl = isStation ? buildStation(mulberry32(seed ^ 0x57a7)) : buildWreck(mulberry32(seed ^ 0x3ec4));
     const mesh = new THREE.Mesh(tmpl.hull, propMat);
     mesh.position.copy(landmarkPos); mesh.quaternion.copy(lq); mesh.name = landmarkKind;
@@ -484,6 +489,7 @@ export function createSpaceWorld(ctx, plan) {
 
   const world = {
     kind: 'space', group, sunDir, envId, name: plan.name || 'SECTOR', planet: belt ? null : planet, landmark: landmarkKind, belt,
+    station: stationInfo,          // { position, quaternion, ports: [Vector3 ×2], faces: [dir ×2] } when the landmark is a station
     bounds: { center: new THREE.Vector3(0, 0, 0), radius: BOUNDS_R },
     spawn: { position: spawnPos, forward: spawnFwd },
     hazardLevel: null, jumpGatePosition: null,

@@ -12,10 +12,11 @@ export const DERELICT_KINDS = {
   pod:       { radius: 3.2, time: 1.6, name: 'ESCAPE POD', beaconY: 2.2 },
   shuttle:   { radius: 7, time: 2.3, name: 'DERELICT SHUTTLE', beaconY: 3.4 },
   fighter:   { radius: 6, time: 2.6, name: 'DERELICT FIGHTER', beaconY: 2.6 },
-  freighter: { radius: 15, time: 3.4, name: 'DERELICT FREIGHTER', beaconY: 7.5 }
+  freighter: { radius: 15, time: 3.4, name: 'DERELICT FREIGHTER', beaconY: 7.5 },
+  cache: { radius: 2.6, time: 1.5, name: 'SUPPLY CACHE', beaconY: 2.4 }
 };
 const KINDS = Object.keys(DERELICT_KINDS);
-const REACH = 32, SLOW = 65, CAP = { pod: 12, shuttle: 10, fighter: 10, freighter: 6 };
+const REACH = 32, SLOW = 65, CAP = { pod: 12, shuttle: 10, fighter: 10, freighter: 6, cache: 14 };
 const COL = { normal: new THREE.Color(0.35, 2.6, 1.7), vault: new THREE.Color(3.2, 2.4, 0.5), story: new THREE.Color(3.2, 0.6, 2.7) };
 const HUDCOL = { normal: '#7dffb0', vault: '#ffc53d', story: '#ff4fd8' };
 
@@ -88,7 +89,16 @@ function freighterGeo() {
   part(L, new THREE.BoxGeometry(6.4, 0.4, 3), RUST, { p: [0, -2.6, 2], r: [0.1, 0, 0.05] });
   return mergeGeometries(L);
 }
-const BUILD = { pod: podGeo, shuttle: shuttleGeo, fighter: fighterGeo, freighter: freighterGeo };
+function cacheGeo() {        // a tarp-covered stack of supply crates with a pole (planet loot spot)
+  const L = [];
+  part(L, new THREE.BoxGeometry(1.6, 1.0, 1.2), PAINT, { p: [0, -0.6, 0] });
+  part(L, new THREE.BoxGeometry(1.2, 0.9, 1.0), RUST, { p: [0.9, -0.65, 0.5], r: [0, 0.4, 0] });
+  part(L, new THREE.BoxGeometry(1.0, 0.8, 0.9), HULL, { p: [-0.1, 0.25, 0.1], r: [0, -0.3, 0] });
+  part(L, new THREE.CylinderGeometry(0.06, 0.06, 3, 5), DARK, { p: [-1.1, 0.4, -0.5] });
+  part(L, new THREE.BoxGeometry(0.7, 0.5, 0.03), PANEL, { p: [-0.75, 1.7, -0.5] });
+  return mergeGeometries(L);
+}
+const BUILD = { pod: podGeo, shuttle: shuttleGeo, fighter: fighterGeo, freighter: freighterGeo, cache: cacheGeo };
 
 export function createDerelicts(ctx) {
   const scene = ctx.scene;
@@ -113,7 +123,9 @@ export function createDerelicts(ctx) {
       scale: opts.scale || 1, slot, beacon: beacons.alloc(), progress: 0, done: false, salvaging: false,
       story: opts.story || null, name: opts.name || info.name, vault: !!opts.vault, trap: opts.trap | 0, time: info.time * (opts.story ? 1.4 : 1),
       axis: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize(), rate: (opts.still ? 0 : 0.04 + Math.random() * 0.08),
-      phase: Math.random() * 6, beaconY: info.beaconY, surface: !!opts.surface, loot: opts.loot || null
+      phase: Math.random() * 6, beaconY: info.beaconY, surface: !!opts.surface, loot: opts.loot || null,
+      boardable: !!opts.boardable,      // campaign: dock and walk inside (no fly-by salvage)
+      foot: !!opts.foot                 // campaign: on a planet, land and search it on foot
     };
     if (opts.quaternion) d.quaternion.copy(opts.quaternion);
     else d.quaternion.setFromEuler(_e.set((Math.random() - 0.5) * 1.2, Math.random() * 6.28, (Math.random() - 0.5) * (d.surface ? 0.5 : 2)));
@@ -156,7 +168,7 @@ export function createDerelicts(ctx) {
         if (vn < 0) p.velocity.addScaledVector(_n, -vn * 1.2);
       }
       if (d.done) continue;
-      d.salvaging = dist < d.radius + REACH && (p.speed || 0) < SLOW;
+      d.salvaging = !d.boardable && !d.foot && dist < d.radius + REACH && (p.speed || 0) < SLOW;
       if (d.salvaging) {
         d.progress += dt / d.time * (1 + bonus);
         if (d.progress >= 1) finish(d);
@@ -206,5 +218,14 @@ export function createDerelicts(ctx) {
     beacons.clear(); beacons.commit();
   }
 
-  return { spawn, update, hud, clear, list, kinds: DERELICT_KINDS };
+  // finish a derelict that was boarded / searched on foot (no auto-loot: the caller handed it out)
+  function complete(d) {
+    if (d.done) return;
+    d.done = true; d.salvaging = false; d.progress = 1;
+    pools[d.kind].setColor(d.slot, DIM);
+    if (d.beacon >= 0) { beacons.free(d.beacon); d.beacon = -1; }
+    pools[d.kind].commit(); beacons.commit();
+  }
+
+  return { spawn, update, hud, clear, complete, list, kinds: DERELICT_KINDS };
 }

@@ -228,7 +228,9 @@ export function createPlayer(ctx) {
     up(out) { return (out || new THREE.Vector3()).set(0, 1, 0).applyQuaternion(quaternion); },
     right(out) { return (out || new THREE.Vector3()).set(1, 0, 0).applyQuaternion(quaternion); },
     update, setMode, placeAt, damage, applyPickup, applyUpgrade, setVisible, reset, setGear,
-    gearName: ''                               // name of the fitted cannon (campaign), shown as the weapon name
+    gearName: '',                              // name of the fitted cannon (campaign), shown as the weapon name
+    throttleMode: false, throttle: 0.5,        // campaign: manual throttle (−0.3 reverse … 1 full), see manualThrottle()
+    parked: false                              // campaign: docked / landed with the engines off
   };
 
   function sfx(name) { const a = C.audio; if (a && a.play) a.play(name); }
@@ -397,6 +399,7 @@ export function createPlayer(ctx) {
     const s = stats, inf = api.pw.infinity > 0 || s.infBoost;
     if (api.pw.netted > 0) slowK *= 0.3;
     if (api.mode === 'hover') slowK *= s.hoverK || 1;
+    if (api.throttleMode) return manualThrottle(dt, inp, slowK, inf);
     api.boosting = !!inp.boost && (inf || (!boostLock && api.energy > 0));
     if (api.boosting) {
       if (inf) { api.energy = 1; boostLock = false; }
@@ -412,6 +415,34 @@ export function createPlayer(ctx) {
     }
     const want = (api.boosting ? s.boostSpeed * (inf ? 1.22 : 1) : inp.brake ? s.brakeSpeed : s.cruise) * slowK;
     fwdSpeed = damp(fwdSpeed, want, want > fwdSpeed ? (api.boosting ? 2.2 : 1.3) : 2.6, dt);
+  }
+
+  // Campaign flight: the ship holds the throttle you set. THRUST (boost input) raises it, SLOW (brake input) lowers it
+  // to a full stop and a little reverse; holding THRUST at full throttle lights the afterburner (uses energy).
+  let fullHold = 0, zeroLock = false;
+  function manualThrottle(dt, inp, slowK, inf) {
+    const s = stats;
+    if (inp.boost) api.throttle = Math.min(1, api.throttle + dt * 0.75);
+    if (inp.brake) {                         // stops at zero; press SLOW again (from a standstill) for reverse
+      const was = api.throttle;
+      api.throttle = Math.max(zeroLock ? 0 : -0.3, api.throttle - dt * 1.1);
+      if (was > 0 && api.throttle <= 0) { api.throttle = 0; zeroLock = true; }
+    } else zeroLock = false;
+    if (api.parked) api.throttle = 0;
+    fullHold = inp.boost && api.throttle >= 1 ? fullHold + dt : 0;
+    api.boosting = fullHold > 0.35 && (inf || (!boostLock && api.energy > 0));
+    if (api.boosting) {
+      if (inf) { api.energy = 1; boostLock = false; }
+      else { api.energy -= s.boostDrain * dt; if (api.energy <= 0) { api.energy = 0; boostLock = true; } }
+      boostIdle = 0;
+    } else {
+      boostIdle += dt;
+      if (boostIdle > ENERGY_REGEN_DELAY) api.energy = Math.min(1, api.energy + (s.energyRegen || ENERGY_REGEN) * dt);
+      if (boostLock && api.energy >= BOOST_RELOCK) boostLock = false;
+    }
+    const want = (api.boosting ? s.boostSpeed * (inf ? 1.22 : 1) : api.throttle * s.cruise) * slowK;
+    fwdSpeed = damp(fwdSpeed, want, Math.abs(want) > Math.abs(fwdSpeed) ? (api.boosting ? 2.2 : 1.1) : 1.6, dt);
+    if (Math.abs(want) < 0.01 && Math.abs(fwdSpeed) < 0.4) fwdSpeed = 0;
   }
 
   // SPACE: stick → pitch / yaw rates in ship axes, roll auto-levels toward world up, velocity eases toward forward × speed.
@@ -819,6 +850,12 @@ export function createPlayer(ctx) {
     jumpCd -= dt; jumpLock -= dt; padCd -= dt; collideCd -= dt; alarmCd -= dt; hazardSfx -= dt;
     api.jumpReady = jumpCd <= 0 ? 1 : 1 - jumpCd / JUMP_COOLDOWN;
 
+    if (api.parked) {                          // docked at a station / landed / pilot out on foot: engines off, no combat
+      velocity.set(0, 0, 0); fwdSpeed = 0; api.speed = 0; api.boosting = false; api.throttle01 = 0;
+      clearLock(); api.aimTarget = null;
+      visuals(dt);
+      return;
+    }
     if (api.mode === 'hover') flyHover(dt, inp); else flySpace(dt, inp);
     collide();
     if (!api.alive) return;
@@ -856,7 +893,7 @@ export function createPlayer(ctx) {
   function placeAt(p, f) {
     if (p) position.set(p.x, p.y, p.z);
     if (f && (f.x || f.y || f.z)) _pf.set(f.x, f.y, f.z).normalize(); else _pf.set(0, 0, -1).applyQuaternion(quaternion);
-    fwdSpeed = stats.cruise * 0.5;
+    fwdSpeed = api.throttleMode ? stats.cruise * Math.max(0, api.throttle) : stats.cruise * 0.5;
     if (api.mode === 'hover') {
       hYaw = Math.atan2(-_pf.x, -_pf.z); hPitch = 0;
       _e.set(0, hYaw, 0, 'YXZ'); quaternion.setFromEuler(_e);
