@@ -914,7 +914,8 @@ export function createHUD(canvas) {
     else if (sc.brake) actBtn('brake', bf, L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
     // campaign context action (DOCK / BOARD / LAND / LAUNCH / EXIT …): a pill above the thumb cluster
     if (S.useLabel) {
-      const w = Math.max(132, 34 + S.useLabel.length * 10.5) * k, h = 38 * k, ux = L.fx + L.fr - w, uy = L.sit.y - L.sr - h - 16 * k;
+      const topY = sc.brake && sc.jump && L.sit2 ? Math.min(L.sit.y, L.sit2.y) : L.sit.y;           // above whichever situational button is highest
+      const w = Math.max(132, 34 + S.useLabel.length * 10.5) * k, h = 38 * k, ux = L.fx + L.fr - w, uy = Math.max(L.tbY + L.tb + 34 * k, topY - L.sr - h - 16 * k);
       glow(CYAN, ux + w / 2, uy + h / 2, w * 1.3, 0.35 + 0.2 * Math.sin(t * 5));
       rectBtn('use', ux, uy, w, h, S.useLabel, 1, 1, true);
     }
@@ -927,7 +928,8 @@ export function createHUD(canvas) {
   function drawInstrument(S, t) {
     const I = S.instrument;
     if (!I) return;
-    const w = 236 * k, h = 50 * k, px = W / 2 - w / 2, py = Math.min(H * 0.69, L.wY - h - 10 * k);
+    // above the dash and clear of the radar
+    const w = 236 * k, h = 50 * k, px = W / 2 - w / 2, py = Math.min(H * 0.69, L.wY - h - 10 * k, L.radCy - L.radR - h - 6 * k);
     x.globalAlpha = 0.78; fill('rgba(4,10,22,0.82)'); x.fillRect(px, py, w, h);
     x.globalAlpha = 1; fill(CYAN); x.fillRect(px, py, 3 * k, h);
     const tx = px + 12 * k, ty = py + 13 * k, bw = w - 24 * k;
