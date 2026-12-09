@@ -908,7 +908,7 @@ export function createHUD(canvas) {
     else if (sc.brake) actBtn('brake', bf, L.sit.x, L.sit.y, L.sr, pressed.brake > 0);
     // campaign context action (DOCK / BOARD / LAND / LAUNCH / EXIT …): a pill above the thumb cluster
     if (S.useLabel) {
-      const w = 132 * k, h = 38 * k, ux = L.fx + L.fr - w, uy = L.sit.y - L.sr - h - 16 * k;
+      const w = Math.max(132, 34 + S.useLabel.length * 10.5) * k, h = 38 * k, ux = L.fx + L.fr - w, uy = L.sit.y - L.sr - h - 16 * k;
       glow(CYAN, ux + w / 2, uy + h / 2, w * 1.3, 0.35 + 0.2 * Math.sin(t * 5));
       rectBtn('use', ux, uy, w, h, S.useLabel, 1, 1, true);
     }

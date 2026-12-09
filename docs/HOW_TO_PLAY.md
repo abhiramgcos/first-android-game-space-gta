@@ -72,6 +72,14 @@ Cargo goods: Ration Packs, Refined Ore, Fusion Cells, Medical Supplies, Ember Sp
 
 Each level costs more than the last. These stay with the ship and stack with your gear.
 
+## Jobs
+
+Stations post jobs on their **JOBS** tab. Pay comes on delivery, with a bonus if you arrive early. You can hold one job at a time and abandon it from the same tab.
+
+The first one is the **Coolant Run** at Cinderhold Docks: two drums of coolant for the mine on Hask. Accept it, open the **MAP** and warp to Hask. Things may not go exactly to plan on the way across the Ashen Drift; when they do, keep an eye on the hint line and the **USE** pill. To deliver, drop to Hask's surface, **LAND** anywhere and tap **DELIVER COOLANT**.
+
+Who you help, and how, is remembered. Some of the people you meet may turn up again later.
+
 ## Abandoned ships
 
 - **Small wrecks** (escape pods, fighters): fly close and slow down. A ring fills up, then the loot is yours.

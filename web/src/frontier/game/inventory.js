@@ -20,6 +20,8 @@ function fresh() {
     ship: {},                      // shipyard upgrade levels
     mission: 0, step: 0, prog: 0, done: {}, chapterSeen: 0, briefed: {},
     bosses: {}, visits: {}, fresh: {},
+    // Open Reach (game/openreach.js): the active job, world flags (value = session they were set), people, play sessions
+    job: null, flags: {}, people: {}, sessions: 0,
     stats: { kills: 0, salvaged: 0, deaths: 0, crafted: 0, time: 0 }
   };
 }
@@ -178,6 +180,10 @@ export function createInventory(store) {
     for (const id in s.items) if (!ITEM[id] || !(s.items[id] > 0)) delete s.items[id];
     if (!s.goods || typeof s.goods !== 'object') s.goods = {};
     if (!s.ship || typeof s.ship !== 'object') s.ship = {};
+    if (!s.flags || typeof s.flags !== 'object') s.flags = {};
+    if (!s.people || typeof s.people !== 'object') s.people = {};
+    if (!s.job || typeof s.job !== 'object' || !(s.job.drums >= 0)) s.job = null;
+    if (!(s.sessions >= 0)) s.sessions = 0;
     for (const id in s.goods) if (!GOOD[id] || !(s.goods[id] > 0)) delete s.goods[id];
     for (const cat in s.equipped) { const id = s.equipped[cat]; if (!ITEM[id] || !s.items[id] || ITEM[id].cat !== cat || !CAT[cat]) delete s.equipped[cat]; }
     if (!(s.credits >= 0)) s.credits = 0;

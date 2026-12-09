@@ -37,6 +37,8 @@ import { createPanels } from './ui/panels.js';
 import { createAstronaut, O2_MAX } from './entities/astronaut.js';
 import { createInterior } from './world/interior.js';
 import { STATIONS } from './game/trade.js';
+import { createOpenReach } from './game/openreach.js';
+import { createTugMesh } from './entities/smallfavor.js';
 
 setOrientation('landscape');
 const params = new URLSearchParams(location.search);
@@ -104,6 +106,7 @@ async function main() {
   const { player, director, audio, fx } = ctx;
   const inv = createInventory(store);
   let mode = 'endless', campaign = null, gearRt = null, hasSave = inv.exists();
+  let openReach = null;          // Open Reach slice: jobs, the Small Favor encounter, flags (game/openreach.js)
   const dir = () => (mode === 'campaign' && campaign ? campaign : director);
 
   const cockpit = createCockpit();
@@ -179,6 +182,7 @@ async function main() {
     if (mode !== 'campaign') return;
     if (campaign) { campaign.active = false; inv.save(); }
     mode = 'endless'; ctx.campaign = null; ctx.gear = null;
+    if (openReach) openReach.onLeave();
     player.gearName = ''; player.setGear(null); player.throttleMode = false; player.parked = false;
     hud.setCampaign(false);
     if (panels) { panels.closeAll(); panels.clearComms(); }
@@ -215,7 +219,15 @@ async function main() {
     if (isNew) { settings.cameraMode = 'cockpit'; saveSettings(); }                // pilot's-eye view by default
     if (isNew) inv.reset(); else inv.load();
     hasSave = true;
+    if (!openReach) openReach = createOpenReach(ctx, inv, {
+      travel: (id, direct) => travelTo(id, direct),
+      location: () => campaign.location,
+      parkedOnSurface: () => state === 'play' && ctx.phase === 'surface' && !!player.parked,
+      repairFree: () => { player.hull = player.maxHull; player.shield = player.maxShield; }
+    });
+    ctx.openReach = openReach;
     const id = isNew ? campaign.startNew() : campaign.resume();
+    inv.state.sessions = (inv.state.sessions | 0) + 1; inv.save();          // Open Reach: callbacks wait for a later session
     ctx.stats.score = 0; ctx.stats.credits = 0; ctx.stats.kills = 0; newBest = false;
     player.reset();
     campaign.applyGear();
@@ -231,6 +243,7 @@ async function main() {
     if (ctx.astronaut.active) ctx.astronaut.leave();
     if (interior) { scene.remove(interior.group); interior.dispose(); interior = null; }
     board = null; footEnv = null; dock = null; docked = null; ctx.forceCockpit = false; player.parked = false;
+    if (openReach) openReach.onLeave();
     clearEntities();
     disposeWorlds();
     campaign.arrive(id);
@@ -243,15 +256,19 @@ async function main() {
     player.setMode('space');
     player.placeAt(spaceWorld.spawn.position, spaceWorld.spawn.forward);
     campaign.enterPhase('space', spaceWorld);
+    if (openReach) openReach.onArrive(id, spaceWorld);
     audio.ambience(null);
     rig.snap();
     const L = LOC[id];
     showBanner(L.name, SYS[L.sys].name + (L.kind === 'belt' ? '  ·  ASTEROID BELT' : '  ·  ' + L.title.toUpperCase()));
   }
-  function travelTo(id) {
+  function travelTo(id, direct) {
     if (mode !== 'campaign' || !campaign) return;
     const r = campaign.canTravel(id);
     if (!r.ok) { notice(r.reason, '#ff9a3c'); return; }
+    // Open Reach: a job's route can be interrupted on the way (a stand-in for transfer cruise)
+    const via = !direct && openReach ? openReach.routeVia(campaign.location, id) : null;
+    if (via) id = via;
     audio.init();
     if (state === 'panel' && panelFrom === 'foot') state = 'foot';
     if (state === 'foot') leaveFoot(true);
@@ -295,10 +312,12 @@ async function main() {
     _dm.lookAt(_dv.set(0, 0, 0), dirv, Math.abs(dirv.y) > 0.98 ? new THREE.Vector3(0, 0, 1) : UPV);
     return out.setFromRotationMatrix(_dm);
   }
-  function beginDock(target, faceDir, then) {
+  let assistTug = null;
+  const _af = new THREE.Vector3();
+  function beginDock(target, faceDir, then, dur) {
     player.parked = true; player.throttle = 0;
     ctx.forceCockpit = true;
-    dock = { t: 0, dur: 3.2, p0: player.position.clone(), q0: player.quaternion.clone(), p1: target.clone(), q1: lookQ(faceDir, new THREE.Quaternion()), then };
+    dock = { t: 0, dur: dur || 3.2, p0: player.position.clone(), q0: player.quaternion.clone(), p1: target.clone(), q1: lookQ(faceDir, new THREE.Quaternion()), then };
     audio.play('lock', { pitch: 0.7 });
   }
   function updateDock(dt) {
@@ -306,6 +325,11 @@ async function main() {
     const k = clamp(dock.t / dock.dur, 0, 1), e = k * k * (3 - 2 * k);
     player.position.lerpVectors(dock.p0, dock.p1, e);
     player.quaternion.slerpQuaternions(dock.q0, dock.q1, Math.min(1, e * 1.5));
+    if (assistTug) {                         // Juno leads you in, just ahead and to the right of the canopy
+      player.right(_dv); player.forward(_af);
+      assistTug.position.copy(player.position).addScaledVector(_af, 12 + 18 * (1 - e)).addScaledVector(_dv, 8).addScaledVector(UPV, -2);
+      assistTug.quaternion.copy(player.quaternion);
+    }
     if (k >= 1) { const f = dock.then; dock = null; audio.play('locked'); if (f) f(); }
   }
   function nearestPort() {
@@ -318,11 +342,14 @@ async function main() {
   function dockAtStation() {
     const pt = nearestPort();
     if (!pt) return;
+    const assist = openReach ? openReach.dockAssist(player.hull / (player.maxHull || 1)) : false;
+    if (assist) { if (!assistTug) assistTug = createTugMesh(); scene.add(assistTug); }
     beginDock(pt.pos, pt.face, () => {
       docked = { stationId: campaign.stationHere() };
       showBanner('DOCKED', STATIONS[docked.stationId].name);
+      if (assist) { scene.remove(assistTug); openReach.afterAssist(); }
       panels.openStation(docked.stationId);
-    });
+    }, assist ? 5.5 : 0);
   }
   function undock() {
     const pt = nearestPort();
@@ -432,6 +459,8 @@ async function main() {
       return;
     }
     if (state !== 'play' || dock || trans) return;
+    const oa = openReach ? openReach.action() : null;
+    if (oa) { action = oa; return; }
     const sp = player.speed || 0;
     if (ctx.phase === 'space') {
       if (player.parked) return;                     // alongside a wreck: hold THRUST to fly off
@@ -456,6 +485,7 @@ async function main() {
       case 'land': landShip(); break;
       case 'exit': exitShip(); break;
       case 'interact': a.target.use(); break;
+      case 'or': openReach.doAction(a); break;
     }
   }
 
@@ -642,6 +672,7 @@ async function main() {
       ctx.pickups.update(dt, ctx);
       ctx.powers.update(dt);
       ctx.derelicts.update(dt);
+      if (openReach && mode === 'campaign') openReach.update(dt);
       if (ctx.gear) ctx.gear.update(dt);
       if (ctx.world) ctx.world.update(dt, ctx);
       dir().update(dt, ctx);
@@ -730,7 +761,7 @@ async function main() {
     S.sectorLine = camp ? camp.sectorLine + (ctx.phase === 'surface' ? '  ·  SURFACE' : '') : '';
     const ob = dir().objective || null;
     S.objective.text = ob ? ob.text : ''; S.objective.progress = ob ? ob.progress || 0 : 0;
-    S.hint = dir().hint || '';
+    S.hint = (mode === 'campaign' && openReach && openReach.hint) || dir().hint || '';
     S.muted = audio.muted;
     S.joystick = input.joystick || null;
     S.showControls.brake = ctx.phase === 'space' || !!camp; S.showControls.jump = ctx.phase === 'surface';
@@ -765,6 +796,7 @@ async function main() {
         S.markers.push(stationMarker);
       }
     }
+    if (camp && state === 'play' && openReach) openReach.hud(S, project, W, H);
 
     // targets, radar, aim, lock
     S.targets.length = 0; S.radar.blips.length = 0; S.lock = null;
@@ -835,7 +867,7 @@ async function main() {
 
   // ================= test hooks =================
   window.__fr = {
-    ctx, get state() { return state; }, get sector() { return sector; }, get fps() { return fps; }, get perf() { return perf.stats; },
+    ctx, get state() { return state; }, get or() { return openReach; }, get sector() { return sector; }, get fps() { return fps; }, get perf() { return perf.stats; },
     start: startRun, tap: onTap,
     god(on = true) { godMode = on; },
     get hudMs() { return hud.drawMs; },

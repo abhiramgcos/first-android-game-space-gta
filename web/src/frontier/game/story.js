@@ -20,7 +20,11 @@ export const SPEAKERS = {
   REYES: { name: 'MARSHAL REYES', color: '#6dff9a', tag: 'MR' },
   VARN: { name: 'ILSA VARN · LOG', color: '#e0c080', tag: 'IV' },
   AURELION: { name: 'AURELION', color: '#ffd24a', tag: 'AU' },
-  HOLLOW: { name: 'THE CORSAIR KING', color: '#ff4a5a', tag: 'CK' }
+  HOLLOW: { name: 'THE CORSAIR KING', color: '#ff4a5a', tag: 'CK' },
+  // Open Reach (game/openreach.js)
+  JUNO: { name: 'JUNO PIKE · SMALL FAVOR', color: '#ffc857', tag: 'JP' },
+  LAMP: { name: 'LAMPLIGHTER · GUILD DISPATCH', color: '#9fd8ff', tag: 'LD' },
+  HASK: { name: 'HASK DEEP MINE', color: '#c8d8e8', tag: 'HM' }
 };
 
 export const CHAPTERS = [

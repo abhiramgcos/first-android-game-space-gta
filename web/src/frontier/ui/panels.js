@@ -216,19 +216,33 @@ export function createPanels(ctx, opts) {
       case 'upg': camp().buyUpgrade(v); renderStation(); break;
       case 'repair': camp().repair(); renderStation(); break;
       case 'tohangar': stHangar = true; tab = 'loadout'; kind = 'hangar'; renderHangar(); break;
+      case 'jobtake': if (ctx.openReach) ctx.openReach.accept(v); renderStation(); break;
+      case 'jobdrop': if (ctx.openReach) confirm('Abandon this job? The client keeps waiting.', () => { ctx.openReach.abandon(); renderStation(); }, { back: () => renderStation() }); break;
     }
   }
 
   // ================= trading station (docked) =================
   let stId = null, stTab = 'trade', stHangar = false;
-  function openStation(id) { stId = id; stTab = 'trade'; stHangar = false; openOverlay('station', ''); renderStation(); }
+  function openStation(id) { stId = id; stTab = ctx.openReach && ctx.openReach.jobsAt(id).some(j => j.status === 'offer') ? 'jobs' : 'trade'; stHangar = false; openOverlay('station', ''); renderStation(); }
   function priceTag(p) { return '<b style="color:#ffd25a">' + p.toLocaleString('en-US') + '</b>'; }
   function renderStation() {
     if (!ov || kind !== 'station') return;
     const C = camp(), S = inv.state, st = STATIONS[stId];
-    const tabs = [['trade', 'TRADE'], ['outfit', 'OUTFITTER'], ['yard', 'SHIPYARD']];
+    const OR = ctx.openReach;
+    const tabs = [['jobs', 'JOBS'], ['trade', 'TRADE'], ['outfit', 'OUTFITTER'], ['yard', 'SHIPYARD']];
     let left = '', right = '';
-    if (stTab === 'trade') {
+    if (stTab === 'jobs') {
+      // Open Reach: the job board (game/openreach.js)
+      const list = OR ? OR.jobsAt(stId) : [], cur = OR ? OR.job : null;
+      left = '<div class="od-h2">JOB BOARD</div><p class="od-p">Work posted by Guild dispatch and the locals. Pay on delivery; early and intact pays more.</p>' +
+        (cur ? '<div class="od-card" style="--c:#ffc857"><div class="nm">ACTIVE · ' + esc(OR.JOBS[cur.id].title) + '</div><div class="sub">' + cur.drums + ' DRUM' + (cur.drums === 1 ? '' : 'S') +
+          ' ABOARD' + (cur.early ? ' · EARLY' : '') + '</div><div class="act"><button class="od-btn alt" data-act="jobdrop">ABANDON</button></div></div>' : '<p class="od-p">No active job.</p>');
+      right = list.map(({ job: J, status }) => '<div class="od-card" style="--c:#ffc857"><div class="t"><div><div class="nm">' + esc(J.title) +
+        ' <span class="od-tag">' + J.length + '</span></div><div class="sub">FOR ' + esc(J.client.toUpperCase()) + ' · ' + J.pay + ' CR · +' + J.early + ' IF EARLY</div></div>' +
+        (status === 'offer' ? '<button class="od-btn" data-act="jobtake" data-v="' + J.id + '">ACCEPT</button>'
+          : '<span class="od-tag">' + (status === 'active' ? 'ACTIVE' : status === 'done' ? 'DONE' : 'FINISH YOUR JOB FIRST') + '</span>') +
+        '</div><div class="fl" style="font-style:normal">' + esc(J.desc) + '</div></div>').join('') || '<p class="od-p">Nothing posted here today.</p>';
+    } else if (stTab === 'trade') {
       left = '<div class="od-h2">' + esc(st.name) + '</div><p class="od-p">' + esc(st.owner) + '. Sell what you found in wrecks and caches; buy cheap here, sell where it\'s wanted.</p>' +
         '<p class="od-p">Cargo hold: <b>' + inv.cargoUsed() + ' / ' + inv.cargoCap() + '</b> (bigger hold: SHIPYARD → Cargo Bay)</p>' +
         '<div class="od-h2" style="font-size:11px">SELL MATERIALS</div>' +
