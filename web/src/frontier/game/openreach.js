@@ -17,7 +17,7 @@ import { MISSIONS } from './story.js';
 import { LOC, SYS } from './galaxy.js';
 import { STATIONS, SHIP_UPGRADES, upgradeCost } from './trade.js';
 import { buildLandmark, buildActor, LANDMARKS } from '../entities/oractors.js';
-import { haulFactor, closeApproaches, posAt } from './orbits.js';
+import { haulFactor, closeApproaches, posAt, separation, orbitOf } from './orbits.js';
 import { createBehaviors } from './orbehave.js';
 
 const SYS_ORDER = ['cinder', 'tidewell', 'drakon', 'glasswind', 'hollow', 'cradle'];
@@ -142,7 +142,7 @@ export function createOpenReach(ctx, inv, ui) {
       const s = ctx.stats, t = O().clock - rangeStats.t0, shots = (s.shots | 0) - rangeStats.shots, hits = (s.hits | 0) - rangeStats.hits;
       const acc = shots > 0 ? Math.min(1, hits / shots) : 0, vent = ventT - rangeStats.vent;
       const L2 = rangeR && rangeR._live && rangeR._live();
-      const r = { time: +t.toFixed(1), acc: Math.round(acc * 100), vent: +vent.toFixed(1), shipDmg: task.protect && L2 && L2.data ? Math.round(L2.data.damageTaken || 0) : null };
+      const r = { time: +t.toFixed(1), acc: Math.round(acc * 100), vent: +vent.toFixed(1), shipDmg: task.protect ? Math.round(task.lastDamage || 0) : null };
       O().range = O().range || {};
       const prev = O().range[task.ex];
       O().range[task.ex] = r;
@@ -424,6 +424,29 @@ export function createOpenReach(ctx, inv, ui) {
       if (!a || !b || a === b || R.express(from, to)) return 0;
       return 40 * Math.abs(SYS_ORDER.indexOf(a) - SYS_ORDER.indexOf(b));
     },
+    // transfer cruise: 30 s for neighbours … 90 s for opposite sides of the star
+    cruiseTime(from, to) {
+      const d = separation(from, to, O().clock);
+      if (d == null) return 45;
+      const oa = orbitOf(from), ob = orbitOf(to), max = oa.radius + ob.radius, min = Math.abs(oa.radius - ob.radius);
+      const k = max > min ? (d - min) / (max - min) : 0.5;
+      return Math.round(30 + 60 * Math.max(0, Math.min(1, k)));
+    },
+    cruiseSignals(to) {
+      const rid = LOC[to] && LOC[to].sys, out = [];
+      const pool = SIGNALS.filter(s => !s.regions || s.regions.includes(rid));
+      for (const at of [0.32, 0.68]) if (Math.random() < 0.55) out.push({ at: at + (Math.random() - 0.5) * 0.1, sig: pool[Math.floor(Math.random() * pool.length)], shown: false });
+      return out;
+    },
+    startSignal(sg) {
+      if (signalR) signalR.leave();
+      const id = ui.location();
+      const steps = sg.steps.map(s => Object.assign({}, s, { at: id }));
+      signalR = createRunner(env, { id: 'sig', title: sg.title, kind: 'signal', steps, sig: sg }, { step: 0, prog: 0, n: 0, branch: {} });
+      signalR.start();
+    },
+    get signalActive() { return !!(signalR && signalR.step); },
+    tickClock(dt) { O().clock += dt * (ctx.settings && ctx.settings.slowOrbits ? 0.5 : 1); },
     priceMod(stationId) { let k = 1; for (const c of CONSEQUENCES) if (c.prices && c.prices[stationId] && flag(c.flag)) k *= c.prices[stationId]; return k; },
 
     // ---- world hooks ----
@@ -435,7 +458,6 @@ export function createOpenReach(ctx, inv, ui) {
       if (!missionR && O().active) activateMission(O().active, true);
       if (signalR) { signalR.leave(); signalR = null; }
       for (const r of [missionR, jobR]) if (r) r.arrive();
-      rollSignal(id);
       if (O().job && jobR && jobR.step && jobR.step.type === 'goto') jobR.arrive();
     },
     onPhase(phase, world) {

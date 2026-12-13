@@ -150,17 +150,21 @@ export const LANDMARKS = {
   crown_halo: { name: 'WRECK OF THE IRON CROWN', phase: 'space', desc: 'The Iron Crown, its reactor still glowing' }
 };
 
+// a row of lit windows along x (count n, spacing d) at (x0, y, z)
+function windows(g, x0, y, z, n, d, c, w, h) { for (let i = 0; i < n; i++) g.box(w || 2.2, h || 1.1, 0.4, x0 + i * d, y, z, c || [1.7, 1.4, 0.7]); }
 const LB = {
   cinderhold(k, col) {
     for (let i = 0; i < 7; i++) { const a = Math.PI * (0.15 + i * 0.7 / 6) * 2 - Math.PI * 0.3; const x = Math.cos(a) * 70, z = Math.sin(a) * 70;
       k.cyl(12, 12, 2, 12, x, 1, z, C.dark).tor(10, 0.5, x, 2.2, z, C.lamp, Math.PI / 2); col.push([x, 2, z, 12]); }
     k.box(10, 24, 10, 0, 12, -10, C.hull).box(14, 3, 14, 0, 25, -10, C.white).box(12, 2, 0.4, 0, 22, -17.2, C.glass); col.push([0, 12, -10, 12]);
   },
-  rustmoor(k, col) {
+  rustmoor(k, col, g) {
     k.box(150, 34, 40, 0, 17, 0, C.rust, 0, 0, 0).box(150, 4, 42, 0, 36, 0, C.dark).box(30, 50, 12, 40, 12, 26, C.hull, Math.PI / 2 * 0.1)
       .box(160, 2, 8, 0, 2, -24, C.dark).cyl(6, 8, 20, 10, -82, 17, 0, C.dark, 0, 0, Math.PI / 2);
     for (let i = -3; i <= 3; i++) k.box(3, 36, 44, i * 20, 17, 0, C.dark);
     col.push([-50, 17, 0, 24], [0, 17, 0, 24], [50, 17, 0, 24]);
+    windows(g, -66, 26, 20.4, 23, 6, [1.5, 0.9, 0.4], 2, 1); windows(g, -66, 10, 20.4, 23, 6, [0.4, 1.2, 1.6], 2, 0.8);
+    g.box(4, 4, 4, -82, 17, 0, [2.4, 1.0, 0.3]);
   },
   pells_rest(k, col) {
     const isl = [[-120, 0], [0, 30], [120, -10]];
@@ -177,9 +181,11 @@ const LB = {
     k.box(40, 22, 110, 0, 0, 0, C.rust).box(42, 6, 30, 0, 14, 30, C.dark).box(8, 160, 8, 70, 30, -20, C.hull, 0, 0, 0.35).box(30, 6, 6, 92, 100, -20, C.hull, 0, 0, 0.9);
     col.push([0, 0, -30, 30], [0, 0, 30, 30]);
   },
-  marrow_sea(k, col) {
+  marrow_sea(k, col, g) {
     for (let i = 0; i < 9; i++) { const a = -0.9 + i * 0.225; const x = Math.sin(a) * 140, z = -Math.cos(a) * 140 + 140;
-      k.box(34, 18, 26, x, 0, z, i === 6 ? C.dark : C.white, 0, -a).box(30, 2, 1, x, 4, z - 13.5, i === 6 ? C.dark : C.lamp, 0, -a); col.push([x, 0, z, 20]); }
+      k.box(34, 18, 26, x, 0, z, i === 6 ? C.dark : C.white, 0, -a).box(30, 2, 1, x, 4, z - 13.5, i === 6 ? C.dark : C.lamp, 0, -a); col.push([x, 0, z, 20]);
+      if (i !== 6) for (let r = 0; r < 3; r++) g.box(30, 1.4, 0.6, x, -4 + r * 4, z - 13.6, [1.6, 1.7, 1.9], 0, -a); }
+    g.box(6, 6, 6, 0, 20, 140, [2.6, 0.4, 0.4]);
     k.tor(140, 2.5, 0, -10, 140, C.hull, Math.PI / 2, 0, 0, 1.8, 30);
   },
   glasswater(k, col) {
@@ -267,8 +273,10 @@ const LB = {
     for (let i = 0; i < 3; i++) { const x = -110 + i * 110; k.tor(34, 4, x, 4, 0, C.dark, Math.PI / 2).cyl(3, 3, 30, 6, x + 34, 4, 0, C.rust).cyl(3, 3, 30, 6, x - 34, 4, 0, C.rust); col.push([x + 34, 4, 0, 6], [x - 34, 4, 0, 6]); }
     k.box(30, 20, 20, 0, 10, 70, C.hull).box(10, 8, 0.4, 0, 12, 59.8, C.lamp); col.push([0, 10, 70, 18]);
   },
-  foundry_belt(k, col) {
+  foundry_belt(k, col, g) {
     k.ico(110, 0, 0, 0, C.rock, 1).box(60, 50, 200, 0, 0, 60, C.dark).box(64, 8, 4, 0, 30, 162, C.lamp).box(64, 8, 4, 0, -30, 162, C.lamp);
+    g.box(58, 44, 1, 0, 0, 160.4, [1.2, 0.55, 0.2]);
+    for (let i = 0; i < 6; i++) g.box(3, 3, 3, -24 + i * 9.6, 26, 163, [2.6, 2.2, 1.2]);
     col.push([0, 0, -40, 100], [-80, 0, 30, 60], [80, 0, 30, 60]);
   },
   cradle(k, col) {
@@ -289,20 +297,36 @@ const LB = {
       .box(40, 4, 10, 260, 2, 0, C.dark).cyl(5, 5, 6, 10, 250, 8, 0, C.cyan, 0, 0, Math.PI / 2).cyl(5, 5, 6, 10, 270, 8, 0, C.cyan, 0, 0, Math.PI / 2);
     col.push([0, 60, 0, 18], [260, 4, 0, 20]);
   },
-  crown_halo(k, col) {
-    k.box(70, 40, 260, 0, 0, 0, C.red, 0.2, 0.3, 0.5).box(70, 40, 120, 30, 60, 170, C.dark, 0.7, 0.1, 0.2).sph(14, 0, 0, 20, C.orange);
-    col.push([0, 0, -70, 45], [0, 0, 60, 45], [30, 60, 170, 40]);
+  crown_halo(k, col, g) {
+    const HULL = [0.36, 0.08, 0.09], PLATE = [0.22, 0.06, 0.07], RIB = [0.13, 0.12, 0.14], ROT = [0.15, 0.25, 0.35];
+    // fore section: long armoured hull, ribs, a bridge tower, turrets
+    k.box(64, 34, 210, 0, 0, -20, HULL, ROT[0], ROT[1], ROT[2]);
+    for (let i = 0; i < 9; i++) k.box(70, 38, 4, 0, 0, -110 + i * 24, RIB, ROT[0], ROT[1], ROT[2]);
+    for (let i = 0; i < 6; i++) k.box(66, 3, 30, 0, 18, -100 + i * 34, PLATE, ROT[0], ROT[1], ROT[2]);
+    k.box(18, 30, 26, 0, 30, 30, [0.18, 0.17, 0.2], ROT[0], ROT[1], ROT[2]).box(26, 4, 30, 0, 46, 30, RIB, ROT[0], ROT[1], ROT[2]);
+    for (const x of [-22, 22]) for (const z of [-80, -30]) k.cyl(4, 5, 6, 8, x, 20, z, RIB, ROT[0], ROT[1], ROT[2]).cyl(1.2, 1.2, 22, 6, x, 22, z - 12, RIB, ROT[0] + Math.PI / 2, ROT[1], ROT[2]);
+    // aft section torn off and drifting: engine bells
+    k.box(60, 30, 90, 40, 70, 190, HULL, 0.7, 0.1, 0.2);
+    for (let i = 0; i < 3; i++) k.cyl(10, 14, 18, 10, 22 + i * 18, 60, 240, RIB, 0.7 + Math.PI / 2, 0.1, 0.2);
+    // the exposed reactor
+    k.tor(18, 2.4, 0, -6, 104, RIB, 0.4, 0.2, 0.3);
+    g.sph(12, 0, -6, 104, [3.0, 1.3, 0.35], 14, 10);
+    // lit windows down the flank, flicker of fires
+    for (let i = 0; i < 14; i++) for (const sx of [-32.6, 32.6]) g.box(0.6, 1.8, 5, sx, 4, -112 + i * 14, [1.8, 1.2, 0.5]);
+    g.box(6, 2, 6, 30, 40, 30, [3, 0.9, 0.3]); g.box(4, 2, 4, 50, 82, 170, [3, 0.9, 0.3]);
+    col.push([0, 0, -90, 40], [0, 0, 0, 40], [0, -6, 104, 24], [40, 70, 190, 40]);
   }
 };
 export function buildLandmark(locId) {
   const L = LANDMARKS[locId], f = LB[locId];
   if (!L || !f) return null;
-  const k = K(), col = [];
-  f(k, col);
+  const k = K(), col = [], g = K();
+  f(k, col, g);
   const mesh = k.mesh();
   mesh.name = 'or:landmark:' + locId;
   const group = new THREE.Group();
   group.add(mesh);
+  if (g.n) { const gm = g.mesh(glowMat()); gm.name = 'or:landmark-glow'; group.add(gm); }
   mesh.geometry.computeBoundingSphere();
   return { group, colliders: col.map(c => ({ x: c[0], y: c[1], z: c[2], r: c[3] })), phase: L.phase, radius: mesh.geometry.boundingSphere.radius, name: L.name };
 }

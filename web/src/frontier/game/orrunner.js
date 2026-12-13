@@ -182,6 +182,7 @@ export function createRunner(env, task, rs) {
     survey: {
       build(st) {
         const c = anchor(st, _v).clone();
+        if (st.creature && env.phase() === 'surface' && st.creature !== 'stalker' && st.creature !== 'leviathan') c.y += st.creature === 'sentinel' ? 38 : 70;   // flyers hover
         if (st.creature) {
           const e = spawnEnemy(st.creature, c, { calm: true, anchor: c.clone(), patrolRadius: st.roam || 140, scale: st.scale || 1, leash: 2000 });
           live.data.target = e;
@@ -283,10 +284,15 @@ export function createRunner(env, task, rs) {
         if (env.phase() === 'surface') dest.y = c.y;
         const n = st.ships || 2, ships = [];
         const dir = _u.subVectors(dest, c).normalize().clone();
+        if (!ctx.friendlies) ctx.friendlies = [];
+        const tough = st.tough || 1;
         for (let i = 0; i < n; i++) {
           const m = actor(st.prop || 'freighter', _w.copy(c).add(_n.set((i - (n - 1) / 2) * 40, (i % 2) * 10, i * 18)));
           m.quaternion.setFromUnitVectors(_n.set(0, 0, -1), dir);
-          ships.push({ m, hp: 100, alive: true });
+          // a real target: pirates aim at it and their bolts hit it (weapons.js tests ctx.friendlies)
+          const sh = { m, hp: 100, alive: true, position: m.position, velocity: new THREE.Vector3(), radius: st.prop === 'liner' ? 14 : st.prop === 'gunboat' ? 7 : 11, parked: false,
+            hit(dmg) { if (!sh.alive) return; sh.hp -= dmg * 0.5 / tough; if (sh.hp <= 0) { sh.alive = false; removeActor(sh.m); env.play('explosionL'); env.notice('Convoy ship lost', '#ff4a5a'); if (ctx.fx && ctx.fx.explosion) ctx.fx.explosion(sh.position, 3); } } };
+          ships.push(sh); ctx.friendlies.push(sh); live.friendly.push(sh);
         }
         live.data = { ships, dest, dir, waveT: 3, waves: 0, jammer: null, podsDue: 0 };
       },
@@ -297,7 +303,7 @@ export function createRunner(env, task, rs) {
         let lead = null, livingShips = 0;
         for (const s of D.ships) if (s.alive) { livingShips++; s.m.position.addScaledVector(D.dir, v * dt); if (!lead) lead = s.m.position; }
         if (jam && lead) env.jam = lead;
-        let dmgT = 0; for (let i = 0; i < D.ships.length; i++) dmgT += 100 - Math.max(0, D.ships[i].hp); D.damageTaken = dmgT;
+        let dmgT = 0; for (let i = 0; i < D.ships.length; i++) dmgT += 100 - Math.max(0, D.ships[i].hp); D.damageTaken = dmgT; task.lastDamage = dmgT;
         if (!lead) { // all lost: fail forward
           if (!D.failed) { D.failed = true; env.setFlag(task.id + '_convoy_lost'); env.notice('The convoy is lost. Recover the escape pods', '#ff9a3c'); R.complete(); }
           return;
@@ -307,23 +313,21 @@ export function createRunner(env, task, rs) {
         if (D.waveT <= 0 && D.waves < (st.waves || 3)) {
           D.waves++; D.waveT = st.waveGap || 22;
           _w.copy(lead).addScaledVector(D.dir, 420).add(_n.set((Math.random() - 0.5) * 300, 40, (Math.random() - 0.5) * 300));
-          for (let i = 0; i < (st.attackers || 3); i++) spawnEnemy(i === 0 && st.interceptors ? 'fighter' : 'fighter', _v.copy(_w).add(_n.set(i * 25, 0, i * 15)), { anchor: lead.clone(), patrolRadius: 120, role: i === 0 && st.interceptors ? 'interceptor' : null });
+          for (let i = 0; i < (st.attackers || 3); i++) {
+            const e = spawnEnemy('fighter', _v.copy(_w).add(_n.set(i * 25, 0, i * 15)), { anchor: lead.clone(), patrolRadius: 120, aggro: true, role: i === 0 && st.interceptors ? 'interceptor' : null });
+            if (e) { const tgt = D.ships.filter(x => x.alive)[i % Math.max(1, livingShips)]; if (tgt) { e.target = tgt; e.orTgt = tgt; } }
+          }
           if (st.jammer && D.waves === 1) { D.jammer = spawnEnemy('gunship', _v.copy(_w).add(_n.set(0, 80, 0)), { anchor: lead.clone(), patrolRadius: 200, role: 'jammer' }); env.notice('A jammer is pinning the convoy: break its link', '#ff4a5a'); }
           env.notice('Pirates closing on the convoy', '#ff4a5a');
         }
-        // attackers near a ship hurt it; draw their fire
+        // ships carry their velocity (so pirates lead their shots); attackers whose ship died pick another
+        for (const sh of D.ships) if (sh.alive) sh.velocity.copy(D.dir).multiplyScalar(v);
         for (const e of live.enemies) {
           if (!e.alive) continue;
           if (e.hasAnchor) e.anchor.copy(lead);
-          for (const s of D.ships) {
-            if (!s.alive) continue;
-            const d = e.position.distanceTo(s.m.position);
-            if (d < 320) {
-              s.hp -= (st.dps || 2.2) * dt * (e.role === 'jammer' ? 0 : 1);
-              if (Math.random() < dt * 1.5 && ctx.weapons && ctx.weapons.fireBolt) { _n.subVectors(s.m.position, e.position).normalize(); ctx.weapons.fireBolt(e, e.position, _n, { speed: 280, damage: 0, life: d / 280, color: new THREE.Color(3, 0.5, 0.4), size: 1.2, homing: 0, target: null }); }
-              if (s.hp <= 0) { s.alive = false; removeActor(s.m); env.play('explosionL'); env.notice('Convoy ship lost', '#ff4a5a'); if (ctx.fx && ctx.fx.explosion) ctx.fx.explosion(s.m.position, 3); }
-              break;
-            }
+          if (e.orTgt && !e.orTgt.alive) {
+            let nt = null; for (const sh of D.ships) if (sh.alive) { nt = sh; break; }
+            e.orTgt = nt; e.target = nt;
           }
         }
         if (!D.inst) D.inst = { kind: 'escort', ships: [], jammed: false };
@@ -532,6 +536,8 @@ export function createRunner(env, task, rs) {
     for (const e of live.enemies) if (e.alive && ctx.enemies && ctx.enemies.kill && e.tag === 'or:' + task.id && R.step && R.step.type !== 'kill') { /* leave fights running */ }
     const sh = ctx.shootables;
     if (sh) for (const s of live.shoot) { const i = sh.indexOf(s); if (i >= 0) sh.splice(i, 1); }
+    const fr = ctx.friendlies;
+    if (fr) for (const s of live.friendly) { const i = fr.indexOf(s); if (i >= 0) fr.splice(i, 1); }
     if (live.data && live.data.d && !live.data.d.done && ctx.derelicts.complete) ctx.derelicts.complete(live.data.d);
     live = null;
     R.instrument = null;
@@ -540,7 +546,7 @@ export function createRunner(env, task, rs) {
     teardown();
     const st = R.step;
     if (!st) return;
-    live = { actors: [], enemies: [], shoot: [], data: {} };
+    live = { actors: [], enemies: [], shoot: [], friendly: [], data: {} };
     if (!here(st) || !phaseOK(st) && st.type !== 'goto' && st.type !== 'talk' && st.type !== 'choice' && st.type !== 'dock' && st.type !== 'deliver' && st.type !== 'land') return;
     const h = H[st.type];
     if (h && h.build && env.world()) h.build(st);

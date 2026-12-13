@@ -41,9 +41,11 @@ The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI fo
 - **Monsters and special drops:** dragons, void leviathans, swarms, stalkers and crystal sentinels. The drakes of planet L4332 drop the Golden Dragon Bone for the Hyper Booster.
 - **200 upgrades in 20 categories,** fitted in a hangar, and a Workshop that forges mythic gear.
 - **The Open Reach:** six regional stories (30 more missions) that open as the main story moves on, with decisions that change each system for good; one recognisable landmark at every destination.
-- **Work and careers:** job boards at every station (hauls, tows, rescues, surveys, races, escorts), six career ranks, signals picked up on the route, and planets that move on their orbits so some runs pay more at the right moment.
+- **Work and careers:** job boards at every station (hauls, tows, rescues, surveys, races, escorts), six career ranks, and planets that move on their orbits so some runs pay more at the right moment.
+- **Transfer cruise:** fly between planets in 30–90 s, drop out for signals on the route (pods, cargo, flocks, races, checkpoints, carrier tenders) and resume.
 - **A ship you live in:** manual docking along lit lanes, a walkable station berth, the Kestrel's own cabin with a shelf of keepsakes, power presets, weapon heat, a cockpit instrument for every job, and a test range for your build.
-- **New pirate tricks:** interceptors that flash before they dash, jammers that pin convoys and block your lock, carrier tenders behind cycling shields.
+- **New pirate tricks:** real attacks on the ships you escort, interceptors that flash before they dash, jammers that pin convoys and block your lock, carrier tenders behind cycling shields.
+- **18 new pieces of regional gear**, one from each of eighteen regional missions.
 
 **How to play, in short**
 
@@ -58,6 +60,20 @@ The campaign has 24 missions in 6 chapters. It follows a salvage pilot, an AI fo
 - [docs/OPEN_REACH.md](docs/OPEN_REACH.md): the Open Reach expansion (design and what is built)
 - [docs/GALAXY.md](docs/GALAXY.md): all 24 planets and 6 asteroid belts
 - [docs/UPGRADES.md](docs/UPGRADES.md): all 200 upgrades, materials, monster drops and Workshop recipes
+
+### The Open Reach in pictures
+
+<table>
+<tr><td width="50%"><img src="docs/screenshots/or-small-favor.jpg" alt="Small Favor"><br><b>Small Favor</b>: A distress call in the Ashen Drift: Juno's tug is tied to a spinning ore drum. Hold it, shoot the coupling, or tag it for the Guild.</td><td width="50%"><img src="docs/screenshots/or-shortcut.jpg" alt="The shortcut"><br><b>The shortcut</b>: Help in person and the drum becomes a shortcut: fly through when the bulkhead slot comes round.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-cruise.jpg" alt="Transfer cruise"><br><b>Transfer cruise</b>: 30–90 s between planets, longer when they are far apart. Signals on the route: drop out, look, resume.</td><td width="50%"><img src="docs/screenshots/or-map.jpg" alt="Moving planets"><br><b>Moving planets</b>: The map shows each system's orbits right now, your pins (lead and job) and close approaches.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-docking.jpg" alt="Manual docking"><br><b>Manual docking</b>: Lit lanes, closing speed, alignment rings. Or tap DOCK and the station brings you in.</td><td width="50%"><img src="docs/screenshots/or-jobs.jpg" alt="Job boards"><br><b>Job boards</b>: Hauls, tows, rescues, surveys, races and escorts at every station, with career ranks and orbit-timed sprints.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-berth.jpg" alt="Walk the berth"><br><b>Walk the berth</b>: Leave the cockpit at any station: the counter, the job board, the observation window.</td><td width="50%"><img src="docs/screenshots/or-cabin.jpg" alt="The Kestrel's cabin"><br><b>The Kestrel's cabin</b>: A locker, the ship's terminal and a shelf with a keepsake from every regional story.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-escort.jpg" alt="Real escorts"><br><b>Real escorts</b>: Pirates attack the convoy for real. A jammer (magenta line) pins it until you break the link.</td><td width="50%"><img src="docs/screenshots/or-tow.jpg" alt="Towing"><br><b>Towing</b>: Hook a load on a cable and bring it in; the instrument shows tension and which way it will swing.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-survey.jpg" alt="Wildlife surveys"><br><b>Wildlife surveys</b>: Keep inside the observation band and the waveform fills. Works with the sound off.</td><td width="50%"><img src="docs/screenshots/or-glide.jpg" alt="Thermal glides"><br><b>Thermal glides</b>: Engine off inside the thermals, beside a young drake until it trusts you.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-race.jpg" alt="Races"><br><b>Races</b>: Gate courses around the Reach, with par times and an instant restart.</td><td width="50%"><img src="docs/screenshots/or-choice.jpg" alt="Decisions"><br><b>Decisions</b>: Every regional story ends in a choice that changes the system for good.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-journal.jpg" alt="Journal and pins"><br><b>Journal and pins</b>: Thirty regional missions, a pinned lead, a personal goal, the people you know.</td><td width="50%"><img src="docs/screenshots/or-landmark-ironcrown.jpg" alt="Landmarks: the Iron Crown"><br><b>Landmarks: the Iron Crown</b>: Every destination has a silhouette you can recognise from far away.</td></tr>
+<tr><td width="50%"><img src="docs/screenshots/or-landmark-rustmoor.jpg" alt="Landmarks: Rustmoor"><br><b>Landmarks: Rustmoor</b>: The war carrier lying on its side, seen on foot.</td><td width="50%"><img src="docs/screenshots/or-heat.jpg" alt="Heat and power"><br><b>Heat and power</b>: The ring around FIRE is weapon heat; PWR switches between balanced, acceleration, cooling and shields.</td></tr>
+</table>
 
 ### Power-ups
 

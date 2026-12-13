@@ -55,7 +55,7 @@ mission('cinder', 3, 'or3', 'The Carrier on Its Side', 'A cable runs from the li
   { type: 'enter', at: 'rustmoor', phase: 'surface', near: 'landmark', name: 'CARRIER HATCH', clue: 'RELAY CORE', clueVerb: 'RESTORE', size: 3, text: 'Get inside the carrier and restore the relay',
     hint: 'EXIT SHIP, walk to the hatch marker', say: [['ECHO', 'The corridors ran level once. Now they climb. Mind your footing.']],
     done: [['ECHO', 'Relay restored. It is pinging a refuge: under the pier at Pell\'s Rest. And a service lift outside just came back to life.'], ['SEFA', '...hello? Is somebody on this band? This is Sefa Mbeki. Hask night shift. We are under the pier. Please hurry, the tide is turning.']] }
-], { credits: 900, souvenir: 'relay_fuse' });
+], { items: ['orx_carrierspine'], credits: 900, souvenir: 'relay_fuse' });
 mission('cinder', 4, 'or4', 'Names at Low Tide', 'The missing miners are under the pier at Pell\'s Rest, and the tide is lifting the gangway.', [
   { type: 'land', at: 'pells_rest', phase: 'surface', text: 'Land at the tidal pier on Pell\'s Rest', hint: 'Find the pier between the islands and LAND near it' },
   { type: 'choice', at: 'pells_rest', title: 'NAMES AT LOW TIDE', text: 'Seven miners, three of them hurt. The tide is coming in. How do you get them out?',
@@ -67,7 +67,7 @@ mission('cinder', 4, 'or4', 'Names at Low Tide', 'The missing miners are under t
         steps: [{ type: 'tow', at: 'pells_rest', phase: 'surface', near: 'landmark', load: 'launch', to: 'landmark', label: 'LAUNCH', zoneLabel: 'HARBOR', text: 'Tow the launch round to the harbor',
           hint: 'Take off, fly to the launch, ATTACH CABLE, fly into the green ring' }] }
     ] }
-], { credits: 1100, rel: { sefa: 2 }, souvenir: 'miner_lamp' });
+], { items: ['orx_tidewinch'], credits: 1100, rel: { sefa: 2 }, souvenir: 'miner_lamp' });
 mission('cinder', 5, 'or5', 'Who Gets the Coordinates?', 'The miners\' route is the only safe way off Hask. Who should know it?', [
   { type: 'choice', title: 'WHO GETS THE COORDINATES?', text: 'Publish the route to the Guild and escort the first relief freighter, or trust the miners and fly their first discreet supply run.',
     options: [
@@ -106,13 +106,13 @@ mission('tidewell', 3, 'or8', 'Room for One More', 'A convoy broke apart in the 
         steps: [{ type: 'collect', at: 'brine_ring', count: 1, label: 'PIM (EVA)', passengers: true, text: 'Pick Pim up from the drifting skiff', hint: 'Fly over Pim\'s suit beacon, slowly',
           done: [['PIM', 'Room for one more, then. I can wire their beacon with a hairpin and a bad attitude.']] }] }
     ] }
-], { credits: 1400 });
+], { items: ['orx_skiffcells'], credits: 1400 });
 mission('tidewell', 4, 'or9', 'Seven Minutes of Quiet', 'Verdance\'s pump loop can drain the sheltered berth the ward needs. The hive will not like the noise.', [
   { type: 'defend', at: 'verdance', phase: 'surface', near: 'landmark', time: 60, enemy: 'swarmer', wave: 4, label: 'PUMP STATION', text: 'Hold the pump station while the platform settles',
     hint: 'Keep the swarm off the station', say: [['REYES', 'Seven minutes of quiet, pilot. Make it one.']] },
   { type: 'walk', at: 'verdance', phase: 'surface', near: 'landmark', count: 3, label: 'PUMP VALVE', verb: 'OPEN', text: 'Land and open the pump valves', hint: 'LAND, EXIT SHIP, open all three valves',
     done: [['ECHO', 'Through the inspection windows: the berth is draining. The ward has somewhere to go.']] }
-], { credits: 1600, souvenir: 'valve_wheel' });
+], { items: ['orx_pumpheart'], credits: 1600, souvenir: 'valve_wheel' });
 mission('tidewell', 5, 'or10', 'A Harbor of Their Own', 'Ward Seven needs a home. A sheltered lagoon, or the open water?', [
   { type: 'choice', title: 'A HARBOR OF THEIR OWN', text: 'Settle Ward Seven in the lagoon as a fixed medical port, or rig it to sail a permanent circuit to the distant colonies.',
     options: [
@@ -132,7 +132,7 @@ mission('drakon', 2, 'or12', 'False Mother', 'A poaching tender in the Wyrm\'s T
   { type: 'kill', at: 'wyrms_teeth', enemy: 'fighter', count: 3, label: 'GUARD', text: 'Drive off the tender\'s guards', near: 'landmark', oy: 60 },
   { type: 'board', at: 'wyrms_teeth', ship: 'freighter', name: 'POACHING TENDER', clue: 'TRANSMITTER', verb: 'UNPLUG', near: 'landmark', oy: 40, text: 'Board the tender and unplug the transmitter',
     done: [['KETT', 'My old crew\'s mark is on that box. I am going to be sick. Then I am going to help.']] }
-], { credits: 1600, rel: { kett: 2 } });
+], { items: ['orx_goadbreaker'], credits: 1600, rel: { kett: 2 } });
 mission('drakon', 3, 'or13', 'Across the Red Water', 'Lead the hatchlings through Scorchmere\'s thermals without frightening them.', [
   { type: 'glide', at: 'scorchmere', phase: 'surface', thermals: 4, time: 30, label: 'HATCHLING', text: 'Glide beside the hatchling (engine off)',
     hint: 'Cut the throttle to zero inside the thermals and stay near it', say: [['KETT', 'Engine off. They hate engines. Ride the heat like they do.']],
@@ -156,7 +156,7 @@ mission('drakon', 5, 'or15', 'A Place to Return', 'The young brood needs somewhe
 mission('glasswind', 1, 'or16', 'The Dead Letter Office', 'Behind the Frozen Archive lies a mail-sorting hall nobody has opened in three centuries.', [
   { type: 'enter', at: 'whisperfrost', phase: 'surface', near: 'landmark', name: 'SORTING HALL', clue: 'SEALED LETTER', clueVerb: 'TAKE', size: 3, text: 'Search the sorting tower on Whisperfrost',
     hint: 'Land by the tower, walk to the hall door', done: [['ECHO', '"To whoever opens this." Forty thousand routing tags, all rerouted to relay buffers in the Singing Belt.'], ['ASHA', 'And the Choir took the buffers. They have been holding our mail.'], ['ECHO', 'I closed those lanes. These are the people I stranded.']] }
-], { credits: 2000 });
+], { items: ['orx_deadletter'], credits: 2000 });
 mission('glasswind', 2, 'or17', 'Pitch and Pattern', 'Learn how the Choir stores words: watch a sentinel without firing.', [
   { type: 'survey', at: 'shardlight', phase: 'surface', creature: 'sentinel', band: [120, 400], time: 15, label: 'CHOIR SENTINEL', text: 'Observe a Choir sentinel without firing',
     hint: 'Keep your distance and hold steady. Do not shoot', say: [['ASHA', 'Three shapes, three pitches. Watch the order.']],
@@ -165,7 +165,7 @@ mission('glasswind', 2, 'or17', 'Pitch and Pattern', 'Learn how the Choir stores
 mission('glasswind', 3, 'or18', 'The Bell Courier', 'Carry a tuned crystal letter through the Singing Belt to the relay in the bell.', [
   { type: 'tow', at: 'singing_belt', load: 'letter', to: 'landmark', cable: 22, label: 'CRYSTAL LETTER', zoneLabel: 'THE BELL', text: 'Tow the crystal letter into the bell',
     hint: 'Gentle turns: every knock changes the message', done: [['ASHA', 'It rang true. The first letter in three hundred years, delivered to the relay.']] }
-], { credits: 2400, souvenir: 'tuning_crystal' });
+], { items: ['orx_bellcannon'], credits: 2400, souvenir: 'tuning_crystal' });
 mission('glasswind', 4, 'or19', 'Light Eaters', 'Swarms in Prism Deep are feeding on the glowing canyon walls. The walls are the archive.', [
   { type: 'kill', at: 'prism_deep', phase: 'surface', enemy: 'swarmer', count: 8, near: 'landmark', label: 'LIGHT EATER', text: 'Drive the swarm off the canyon walls',
     say: [['ASHA', 'Every wall they strip is a thousand letters gone.']], done: [['ECHO', 'The Choir is copying the walls to the relay. We saved most of it.']] }
@@ -197,12 +197,12 @@ mission('hollow', 2, 'or22', 'The Pens', 'Juvenile leviathans are trapped in Nul
       { id: 'salvage', label: 'Strip the pens', flag: 'ce_salvaged', desc: 'Credits now. A quieter sea.',
         steps: [{ type: 'walk', at: 'null_basin', phase: 'surface', near: 'landmark', count: 2, label: 'PEN WINCH', verb: 'STRIP', text: 'Strip the pen winches', done: [['WREN', 'Practical. I won\'t say anything.']] }] }
     ] }
-], { credits: 2800 });
+], { items: ['orx_penchain'], credits: 2800 });
 mission('hollow', 3, 'or23', 'Dry Dock', 'Forge Omega\'s dry dock keeps the hull registry: the list of every conscripted crew.', [
   { type: 'thread', at: 'forge_omega', near: 'landmark', oy: 0, oz: 60, cycle: [6, 9], label: 'GANTRY BAY', text: 'Slip through the gantry bay at shift change',
     hint: 'Wait for the bay to open, then go', say: [['WREN', 'Shift change opens the bay for six seconds. Make them count.']] },
   { type: 'collect', at: 'forge_omega', near: 'landmark', oy: 0, count: 1, prop: 'transmitter', label: 'REGISTRY CORE', text: 'Pull the registry core', done: [['ECHO', 'Four hundred names. Some of them are children.']] }
-], { credits: 3000, souvenir: 'registry_tag' });
+], { items: ['orx_registrydrone'], credits: 3000, souvenir: 'registry_tag' });
 mission('hollow', 4, 'or24', 'The Asteroid That Opens', 'The Foundry Belt\'s hidden shipyard launches a carrier with conscripted crews still aboard.', [
   { type: 'thread', at: 'foundry_belt', near: 'landmark', oy: 0, oz: 170, cycle: [12, 18], r: 26, label: 'LAUNCH DOORS', text: 'Fly in while the launch doors are open',
     say: [['WREN', 'When the rock opens, it opens for forty seconds. Then it is a wall again.']] },
@@ -230,7 +230,7 @@ mission('cradle', 1, 'or26', 'Opening Night', 'Forty ships want the relit lane a
         steps: [{ type: 'collect', at: 'cradle', count: 4, prop: 'buoy', radius: 300, label: 'TRAFFIC BEACON', text: 'Switch on the four traffic beacons',
           done: [['MARSH', 'The queue is moving round us. Clever. We will limp out on our own.']] }] }
     ] }
-], { credits: 3600 });
+], { items: ['orx_longwayhull'], credits: 3600 });
 mission('cradle', 2, 'or27', 'The Optical Bench', 'Zenith\'s broken spire still points at an optical bench that can chart an express route.', [
   { type: 'walk', at: 'zenith', phase: 'surface', near: 'landmark', ox: 250, oz: 10, count: 3, label: 'MIRROR', verb: 'ALIGN', text: 'Align the optical bench mirrors on Zenith',
     hint: 'Follow the spire\'s shadow to the bench, then align each mirror', done: [['ECHO', 'A beam, all the way to Cinder Verge. An express route, DASH.']] },
@@ -419,7 +419,17 @@ export const OR_ITEMS = [
   ['orx_choirscope', 'targeting', 'Choir Scope', 5, { crit: 0.15, critx: 0.5, lock: 0.25 }, 'Reads a target the way the Choir reads light.'],
   ['orx_interceptor', 'engine', 'Deserter\'s Drive', 5, { cruise: 0.24, turn: 0.22, boost: 0.12 }, 'Pulled from a Corsair interceptor. Paired flash, then gone.'],
   ['orx_varnlog', 'relic', 'Varn\'s Logbook', 5, { salvage: 0.4, radar: 0.35, credits: 0.15 }, 'Thirty years of notes on the Reach.'],
-  ['orx_lanekey', 'booster', 'Lane Key Booster', 6, { boost: 0.3, drain: 0.4, infboost: 1 }, 'The first lane, in your engines.']
+  ['orx_lanekey', 'booster', 'Lane Key Booster', 6, { boost: 0.3, drain: 0.4, infboost: 1 }, 'The first lane, in your engines.'],
+  ['orx_carrierspine', 'frame', 'Carrier Spine Frame', 4, { hull: 45, armor: 0.06, turn: -0.03 }, 'A rib from the sideways carrier on Rustmoor.'],
+  ['orx_tidewinch', 'tractor', 'Tidewinch Tractor', 4, { magnet: 45, salvage: 0.25 }, 'It pulled a whole launch round an island.'],
+  ['orx_skiffcells', 'reactor', 'Skiff Cells', 4, { eregen: 0.45, rof: 0.08 }, 'Pim swears they were spare.'],
+  ['orx_pumpheart', 'repair', 'Pump Heart', 4, { regen: 1.6 }, 'The Verdance loop, in a box. It never stops.'],
+  ['orx_goadbreaker', 'counter', 'Goad Breaker', 5, { intercept: 0.45, dodge: 0.1 }, 'Built from the false mother\'s transmitter. Nothing locks on twice.'],
+  ['orx_deadletter', 'cargo', 'Dead Letter Satchel', 4, { credits: 0.2, mats: 0.15 }, 'A sorting-office bag that always seems to hold something.'],
+  ['orx_bellcannon', 'cannon', 'Bell Cannon', 5, { dmg: 0.5, rof: -0.2, bsize: 0.4, splash: 5, splashPct: 0.35 }, 'Each shot rings like the Singing Belt.'],
+  ['orx_penchain', 'rack', 'Pen-Chain Launcher', 5, { mis: 3, misdmg: 0.25, misregen: 6 }, 'Made from the chains you shot off the leviathan pens.'],
+  ['orx_registrydrone', 'drone', 'Registry Drones', 5, { drones: 2, droneDmg: 6, droneType: 'gun', lock: 0.1 }, 'Wren\'s crew rebuilt two Foundry drones. They follow you now.'],
+  ['orx_longwayhull', 'armor', 'Long Way Plating', 5, { hull: 70, armor: 0.1, mres: 0.15 }, 'Captain Marsh had it cut from her own spare hull.']
 ];
 for (const [id, cat, name, tier, mods, flavor] of OR_ITEMS) {
   if (ITEM[id]) continue;

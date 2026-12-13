@@ -418,6 +418,15 @@ export function createWeapons(ctx) {
         const r = (player.radius || 2.6) + rad;
         if (segPointDist2(P0, P1, player.position) <= r * r) { hitT = segEntry(P0, P1, player.position, r); kind = 2; }
       }
+      if (bPlayer[s] !== 1 && c.friendlies) {          // Open Reach: convoy ships, defended platforms
+        const fl = c.friendlies;
+        for (let j = 0; j < fl.length; j++) {
+          const o = fl[j];
+          if (!o.alive) continue;
+          const r = (o.radius || 6) + rad;
+          if (segPointDist2(P0, P1, o.position) <= r * r) { const t = segEntry(P0, P1, o.position, r); if (t < hitT) { hitT = t; hitE = o; kind = 7; } }
+        }
+      }
 
       const expired = bLife[s] <= 0;
       // world: test the stretch travelled since the last world test (always before applying a hit / expiring)
@@ -473,6 +482,9 @@ export function createWeapons(ctx) {
             if (ow && ow.position) _o.copy(ow.position);
             else _o.set(P1.x - bVel[i3] * 0.5, P1.y - bVel[i3 + 1] * 0.5, P1.z - bVel[i3 + 2] * 0.5);
             if (player.damage) player.damage(bDmg[s], _o, ow);
+          } else if (kind === 7) {
+            hitE.hit(bDmg[s], _hp);
+            if (fx && fx.sparks) fx.sparks(_hp, null, spark, 5);
           } else if (kind === 6) {
             // a mission part that can be shot (Open Reach: the Small Favor's release coupling)
             hitE.hit(bDmg[s], _hp);

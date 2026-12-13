@@ -38,6 +38,7 @@ Start it from the Frontier menu: **CAMPAIGN** (or **NEW CAMPAIGN** to start over
 - The current mission and where to go are shown at the top of the screen; a marker points to the target.
 - Open the **MAP** to see the six star systems and warp to any planet or belt you have unlocked. Each place shows its danger (★1 to ★6), stations and story marks.
 - The map also shows the selected system's **orbits** as they are right now. Planets move on their orbits while you play (24 to 84 minutes per orbit; the clock stops when you stop). A green line marks two bodies passing close: their stations post quick **sprint** jobs while it lasts.
+- Inside a system, **CRUISE** flies you there in 30–90 s (longer when the planets are far apart). A route bar shows the way; when ECHO picks up a **signal**, tap **DROP OUT** to look, then **RESUME CRUISE**. **WARP** gets you there at once, and the same time passes.
 - Jumping to another star system costs **jump fuel** (40 credits per system crossed). Charted **express routes** are free.
 - Your companion AI, **ECHO**, and other characters talk to you over the comms as the story moves on.
 
@@ -95,7 +96,7 @@ As the main story moves on, each star system opens its own five-mission story: *
 Stations post jobs on their **JOBS** tab. Pay comes on completion, with a bonus if you are quick. You can hold one job at a time and abandon it from the same tab. Every system has its own work: scrap hauls, transponder sweeps, medicine runs, rescues, ice-pod tows, storm samples, drake surveys, thermal glide courses, bell runs, defector escorts, tank-graveyard races, lane-tower shifts and more.
 
 - **Careers:** courier, explorer, rescue pilot, salvage operator, racer and escort. Every job counts toward its career; each rank pays 10% more and puts a trinket on your shelf.
-- **Signals:** on a warp inside a system, ECHO sometimes picks up something on the route: a life pod, drifting cargo, a flock, a gate course, a pirate checkpoint, a carrier tender. All optional, all paid.
+- **Signals:** during a cruise, ECHO sometimes picks up something on the route: a life pod, drifting cargo, a flock, a gate course, a pirate checkpoint, a carrier tender. All optional, all paid.
 
 The first one is the **Coolant Run** at Cinderhold Docks: two drums of coolant for the mine on Hask. Accept it, open the **MAP** and warp to Hask. Things may not go exactly to plan on the way across the Ashen Drift; when they do, keep an eye on the hint line and the **USE** pill. To deliver, drop to Hask's surface, **LAND** anywhere and tap **DELIVER COOLANT**.
 
@@ -128,7 +129,8 @@ New Corsair tricks to read from the cockpit:
 - **Interceptors** flash a pair of engine lights just before they dash.
 - **Jammers** unfold a dish and paint a magenta line at what they are jamming: a convoy (it slows down) or you (no missile lock). Break the link by killing the jammer.
 - **Carrier tenders** wrap themselves in a lit ring while their projector runs. Hit them when the ring drops.
-- Animals you are asked to **survey** stay calm until you shoot them or crowd them. Keep inside the observation band shown on the instrument.
+- Animals you are asked to **survey** stay calm until you shoot them or crowd them. They are never auto-aimed or locked. Keep inside the observation band shown on the instrument.
+- **Escorts are real fights:** pirates go for the convoy ships and their shots do real damage. Shoot them off; the one you hit may come for you instead.
 
 **Test range:** HANGAR → LOADOUT → TEST RANGE runs three exercises in open space (weaving drones, a freighter escort, a node that shows only briefly) and reports time, accuracy, heat downtime and how much the freighter took. The biggest damage number is not always the best escort build.
 
@@ -146,7 +148,7 @@ New Corsair tricks to read from the cockpit:
 
 ## Options
 
-HANGAR → JOURNAL → OPTIONS: **slow orbits** (half-speed orbital clock), **relaxed timers** (opening windows stay open longer, surveys and glides take less time, tow lines wind slower) and **easy manual docking**.
+HANGAR → JOURNAL → OPTIONS: **slow orbits** (half-speed orbital clock), **relaxed timers** (opening windows stay open longer, surveys and glides take less time, tow lines wind slower), **easy manual docking**, and **hide perf panel** (the FPS box in the corner).
 
 ## Tips
 
