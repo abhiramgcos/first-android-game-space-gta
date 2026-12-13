@@ -186,7 +186,7 @@ export function createInterior(ctx, opts) {
   }
   if (fixed) {
     const rm = rooms[0];
-    const xs = (rm.x0 - 6) * CELL, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL, mx = (xs + xe) / 2;
+    const xs = (rm.x0 - 6) * CELL - CELL / 2, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL, mx = (xs + xe) / 2;
     const fx = opts.fixtures || [];
     const slot = {
       counter: () => [mx, ze + 1.2, Math.PI, [0.3, 0.32, 0.38], 4.2, 1.1, 1.0],
@@ -232,7 +232,7 @@ export function createInterior(ctx, opts) {
     if (rm.fixed) continue;
     // lockers along the far wall, a crate or two in the middle
     const nL = rm.bridge ? 1 : 1 + Math.floor(R() * 2), nC = rm.bridge ? 0 : Math.floor(R() * 2) + (R() < 0.4 ? 1 : 0);
-    const xs = (rm.x0 - 6) * CELL, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL;   // ze < zs (deeper)
+    const xs = (rm.x0 - 6) * CELL - CELL / 2, xe = xs + rm.w * CELL, zs = -rm.z0 * CELL, ze = zs - rm.h * CELL;   // ze < zs (deeper)
     for (let i = 0; i < nL; i++) {
       const t = (i + 1) / (nL + 1);
       container(xs + (xe - xs) * t, ze + 0.6, 'locker', Math.PI);           // against the deep wall, facing +z (back toward you)

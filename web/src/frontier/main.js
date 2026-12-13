@@ -315,10 +315,10 @@ async function main() {
     const dur = openReach.cruiseTime(from, to);
     cruise = { from, to, t: 0, dur, sigs: via ? [] : openReach.cruiseSignals(to), offer: null, paused: false, left: 0 };
     state = 'cruise'; stateT = 0;
-    if (spaceWorld && spaceWorld.planet) { _dv.subVectors(player.position, spaceWorld.planet.position).normalize(); lookQ(_dv, player.quaternion); }
-    player.velocity.set(0, 0, 0); player.throttle = 1; ctx.forceCockpit = false;
+    if (spaceWorld && spaceWorld.planet) { _af.subVectors(player.position, spaceWorld.planet.position).normalize(); lookQ(_af, player.quaternion); }   // not _dv: lookQ uses it internally
+    player.velocity.set(0, 0, 0); player.throttle = 1; ctx.forceCockpit = false; rig.snap();
     audio.init(); audio.play('warp', { volume: 0.6 });
-    showBanner('TRANSFER CRUISE', LOC[from].name + '  →  ' + LOC[to].name + '  ·  ' + Math.round(dur) + ' s');
+    notice('Transfer cruise: ' + LOC[from].name + ' → ' + LOC[to].name + ' · ' + Math.round(dur) + ' s', '#5fe3ff');   // the route bar shows the rest (a banner would cover it)
     input.reset();
   }
   function updateCruise(dt) {

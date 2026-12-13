@@ -44,9 +44,9 @@ const LEGEND = [
   ['LEFT THUMB', 'drag to steer'],
   ['FIRE', 'hold to shoot'],
   ['MISSILE', 'keep a target in sight to lock, then tap'],
-  ['BOOST · BRAKE', 'hold   (JUMP on planets)'],
-  ['KEYS', 'WASD steer · SPACE fire · E missile · SHIFT boost'],
-  ['', 'X brake · Q jump · C camera · P pause · ENTER start']
+  ['THRUST · SLOW', 'hold to set the throttle (BOOST · BRAKE in runs)'],
+  ['KEYS', 'WASD steer · SPACE fire · E missile · SHIFT / X throttle'],
+  ['', 'Q jump · C cam · P pause · F use · G map · H hangar']
 ];
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

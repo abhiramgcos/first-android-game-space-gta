@@ -379,7 +379,7 @@ export function createPanels(ctx, opts) {
   // the system's orbits right now (Open Reach): bodies, pins, close approaches
   function orbitSvg(sysId, t, pins) {
     const ids = ORDER[sysId] || [];
-    let g = '<svg viewBox="-6 -6 12 12" style="width:100%;max-width:260px;display:block;margin:0 auto 6px" xmlns="http://www.w3.org/2000/svg"><circle cx="0" cy="0" r="0.45" fill="#ffe9a0"/>';
+    let g = '<svg viewBox="-6.2 -6 15.4 12" style="width:100%;max-width:330px;display:block;margin:0 auto 6px" xmlns="http://www.w3.org/2000/svg"><circle cx="0" cy="0" r="0.45" fill="#ffe9a0"/>';
     const P = {};
     ids.forEach((id, i) => {
       const r = 1 + i * 0.85, p = posAt(id, t, { x: 0, y: 0 }), L = LOC[id];
